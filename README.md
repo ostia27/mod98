@@ -1,30 +1,40 @@
 # Mod98
 
-Modding API for *Desktop Survivors 98*: a BepInEx 6 plugin that serves `Mod98.Api`.
+Modding API for *Desktop Survivors 98*: a BepInEx 6 plugin, GUID `mod98`, that serves `Mod98.Api`.
 
-Three repositories: **mod98** (this one), `bepinex-ds98` (pinned BepInEx fork), `mod98-testmod` (example mod).
+Repositories: **mod98** (this one), [`bepinex-ds98`](../bepinex-ds98) (pinned BepInEx fork),
+[`mod98-testmod`](../mod98-testmod) (example mod), [`mod98-docs`](../mod98-docs) (documentation site).
 
 ## Install
 
-Close the game, extract the pack into the game folder (next to `DS98.exe`), start the game.
-`BepInEx/LogOutput.log` must contain `Loading [Mod98 0.3.0]`.
+Close the game, extract the pack into the game folder next to `DS98.exe`, start the game from Steam. The pack
+replaces `Desktop Survivors 98.deps.json` and `Desktop Survivors 98.runtimeconfig.json`; accept both. The
+`STARTUP_HOOKS` line in the replaced `runtimeconfig.json` loads `BepInEx.NET.CoreCLR.dll`.
+
+`BepInEx/LogOutput.log` must contain `BepInEx 6.0.0-be.697` and `Loading [Mod98 0.8.0]`.
+
+Mods go to `BepInEx/plugins/`: a `.dll`, optionally with a folder of assets next to it.
 
 ## Build
 
 ```bash
-dotnet build src/Mod98 -c Release
-python pack/build.py                       # release zip in dist/
+dotnet build src/Mod98/Mod98.csproj -c Release
+python pack/build.py                       # dist/Mod98-0.8.0.zip
 ```
 
-`pack/build.py` needs the game installed: it copies the game's `deps.json` and `runtimeconfig.json` and adds
-the hook entry. The BepInEx hook comes from the `bepinex-ds98` release; set `MOD98_HOOK_URL` to its asset, or
-`MOD98_HOOK` to a local build.
+`GameDir` defaults to `C:\Program Files (x86)\Steam\steamapps\common\Desktop Survivors 98`; override it with
+`-p:GameDir=...` or `DS98_GAME_DIR`. The game folder is also the first argument of `pack/build.py`.
 
-`GameDir` defaults to the Steam path; override with `-p:GameDir=...` or `DS98_GAME_DIR`.
+`pack/build.py` copies the game's `deps.json` and `runtimeconfig.json` into the pack unchanged, so the game's
+`runtimeconfig.json` must already carry `"STARTUP_HOOKS": "BepInEx.NET.CoreCLR"`; without that line the pack
+installs and never loads the hook. The hook itself comes from `MOD98_HOOK`, else from `../bepinex-ds98` when that
+build exists, else from `MOD98_HOOK_URL`. The BepInEx release is downloaded into `third_party/` when it is
+missing, and the zip lands in `dist/` named after `Api.Version`.
 
 ## Build a mod
 
-`net6.0`, references with `Private=false`:
+Target `net6.0` and reference the game and Mod98 assemblies with `Private=false`. The `mod98-testmod` repository
+is a working example; drop the built DLL into `BepInEx/plugins/`.
 
 | Reference | Where from |
 | --- | --- |
@@ -32,8 +42,6 @@ the hook entry. The BepInEx hook comes from the `bepinex-ds98` release; set `MOD
 | `DesktopSurvivors98.Shared.dll` | game folder |
 | `MonoGame.Framework.dll` | game folder |
 | `BepInEx.Core.dll`, `BepInEx.NET.Common.dll`, `0Harmony.dll` | `BepInEx/core/` |
-
-Working example: the `mod98-testmod` repository. Drop the built DLL into `BepInEx/plugins/`.
 
 ## Quickstart
 
@@ -54,34 +62,58 @@ public sealed class MyPlugin : BasePlugin
 }
 ```
 
-Content types need a public parameterless constructor: the game creates them with
-`Activator.CreateInstance`.
-
-API reference lives in `Mod98.xml`, shipped next to `Mod98.dll`: the IDE shows signatures and descriptions
-on hover. Start from `Api` — it is the only entry point.
+The game creates content types with `Activator.CreateInstance`, so each one needs a public parameterless
+constructor. `Api` is the only entry point. `Mod98.xml`, shipped next to `Mod98.dll`, carries the reference the
+IDE shows on hover.
 
 ## When to call
 
-Everything is legal in `Load()`, with two exceptions:
+Registration runs in `Load()`; a few calls have tighter rules:
 
-- `LoadTexture` / `LoadSound` need a `GraphicsDevice`, so call them from the `GameReady` event.
-- `RegisterWeaponIcon` / `RegisterPassiveIcon` must run before the first icon load, i.e. in `Load()`.
+- Icons and enemy sprites are copied into an atlas the first time the game loads it. After that
+  `RegisterWeaponIcon` and `RegisterPassiveIcon` return `-1`; after that an enemy with `Pixels` is rejected
+  and `RegisterEnemy` returns `false`.
+- `RegisterRoom` and `RegisterWave` resolve `ZoneId` when they run, so the zone has to be registered first. An
+  enemy id listed in `ZoneDefinition.EnemyTypes` has to be registered before the zone, otherwise the id is
+  dropped.
+- `RegisterSprite` and `RegisterSound` apply to assets loaded after the call.
 
-Icons return a cell index; return it from `SpriteIndex`:
+`RegisterWeaponIcon` and `RegisterPassiveIcon` return a cell index. Return it from `SpriteIndex`:
 
 ```csharp
 public override int SpriteIndex => MyPlugin.WeaponIconSlot;
 ```
 
+`LoadTexture` needs the game's `GraphicsDevice`, which does not exist during `Load()`, so call it from
+`GameReady`. `LoadSound` needs no device: it reads a RIFF/WAVE file, so `Load()` works and OGG is not
+supported.
+
+Game state reads (`Player`, `Health`, `Currency`, `DataDirectory`) work at any time, though `Player` is null
+during `Load()`. `Heal` and `Damage` call the game methods once the player exists; `AddCurrency` has no such
+check but needs the HUD, so call it from a run event, not from `Load()`. Everything runs on the game thread,
+so do not block in a handler.
+
+## Documentation
+
+The `mod98-docs` repository holds the guide and the API reference (`npm run dev` serves it locally).
+
 ## Uninstall
 
-Delete `BepInEx/` and `BepInEx.NET.CoreCLR.dll`, then Steam → *Properties → Installed files → Verify integrity*.
+Delete `BepInEx/`, `BepInEx.NET.CoreCLR.dll` and `BepInEx.NET.CoreCLR.xml` from the game folder, then in
+Steam choose Properties > Installed files > Verify integrity of game files.
 
 ## Troubleshooting
 
-- **Mods stopped working after a game update.** Steam restored `deps.json` and `runtimeconfig.json`.
-  Extract the pack again.
-- **Game does not start after removing a mod.** `save.dat` still holds that mod's item ids. Mod98 drops
-  them on load and keeps a copy in `save.dat.modcleanup.bak`.
-- **Mod is not loaded.** Its log line is missing: check `[BepInDependency("mod98")]` and that the DLL is in
-  `BepInEx/plugins/`. Do not bundle `Mod98.dll` with your mod.
+### Mods stopped working after a game update
+
+Steam restored `deps.json` and `runtimeconfig.json`, so the hook no longer runs. Extract the pack again.
+
+### The game does not start after a mod is removed
+
+`save.dat` still holds that mod's item ids. Mod98 drops them while loading and keeps a copy in
+`save.dat.modcleanup.bak`.
+
+### A mod is missing from the log
+
+Check `[BepInDependency("mod98")]`, check that the DLL is in `BepInEx/plugins/`, and do not bundle `Mod98.dll`
+with the mod.
