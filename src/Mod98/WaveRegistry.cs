@@ -16,7 +16,7 @@ internal static class WaveRegistry
 
     private static readonly Dictionary<ZoneManager.ZoneIDs, List<WaveData>> byZone = new();
 
-    /// <summary>Validates the definition and files it under its zone; the wave outlives the call unchanged.</summary>
+    /// <summary>Validates the definition and copies its pool, spawn rate and count into a <c>WaveData</c>.</summary>
     internal static bool TryRegister(WaveDefinition? wave, out string error)
     {
         error = "";
@@ -116,14 +116,8 @@ internal static class WaveRegistry
     }
 
     /// <summary>Zone a mod zone id was given, else a vanilla zone name; case is ignored either way.</summary>
-    private static bool TryResolveZone(string zoneId, out ZoneManager.ZoneIDs zone)
-    {
-        if (ZoneRegistry.TryGetZoneId(zoneId, out zone))
-            return true;
-
-        return Enum.TryParse(zoneId, ignoreCase: true, out zone)
-            && Enum.IsDefined(typeof(ZoneManager.ZoneIDs), zone);
-    }
+    private static bool TryResolveZone(string zoneId, out ZoneManager.ZoneIDs zone) =>
+        ZoneRegistry.TryResolve(zoneId, out zone);
 
     private static List<EnemyTypes> FilterEnemies(IReadOnlyList<EnemyTypes> enemies)
     {

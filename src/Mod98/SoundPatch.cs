@@ -5,10 +5,7 @@ using Microsoft.Xna.Framework.Audio;
 
 namespace Mod98;
 
-/// <summary>
-/// Sound counterpart of <see cref="AssetPatch"/>: the one place where the game turns
-/// a <see cref="SoundID"/> into a <c>SoundEffect</c>. The prefix serves a mod override by name, otherwise vanilla.
-/// </summary>
+/// <summary>Sound counterpart of <see cref="AssetPatch"/>: serves a mod override by name, otherwise vanilla.</summary>
 [HarmonyPatch(typeof(ResourceManager), nameof(ResourceManager.GetSound))]
 internal static class SoundPatch
 {
@@ -25,7 +22,7 @@ internal static class SoundPatch
         }
         catch (Exception)
         {
-            // A failing mod must not break sound loading, so the vanilla sound is served.
+            // Keep the vanilla sound when a mod override throws.
         }
 
         return true;

@@ -19,40 +19,27 @@ internal static class FramePatch
 
     private static bool gameReady;
 
-    private static MethodBase TargetMethod()
-    {
-        return AccessTools.Method(typeof(Game), "DoUpdate");
-    }
+    private static MethodBase TargetMethod() => AccessTools.Method(typeof(Game), "DoUpdate");
 
     private static void Prefix()
     {
         try
         {
+            Api.Events.RaiseFrameUpdate();
+
             if (!gameReady)
             {
                 gameReady = true;
                 Api.Events.RaiseGameReady();
             }
 
-            Api.Events.RaiseFrameUpdate();
-        }
-        catch (Exception)
-        {
-            // A frame hook must never break the game loop.
-        }
-
-        try
-        {
             int frames = ++frameCount;
-            if (frames % FramesPerLog != 0)
-                return;
-
-            Mod98Plugin.LogInfo(
-                $"frames={frames} game={SurvivorGame.Instance != null} state={GameManager.RoundRunning}");
+            if (frames % FramesPerLog == 0)
+                Mod98Plugin.LogInfo(
+                    $"frames={frames} game={SurvivorGame.Instance != null} state={GameManager.RoundRunning}");
         }
         catch (Exception)
         {
-            // A frame hook must never break the game loop.
         }
     }
 }

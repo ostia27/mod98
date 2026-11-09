@@ -13,7 +13,7 @@ internal static class RoomRegistry
 
     private static readonly Dictionary<ZoneManager.ZoneIDs, List<(RoomData.RoomType Type, int Weight)>> byZone = new();
 
-    /// <summary>Validates the definition and files it under its zone; the pool copies the type and weight.</summary>
+    /// <summary>Validates the definition and appends its type and weight to the zone list.</summary>
     internal static bool TryRegister(RoomDefinition? room, out string error)
     {
         error = "";
@@ -84,11 +84,18 @@ internal static class RoomRegistry
             return false;
         }
 
-        int total = 0;
+        long total = 0;
         foreach ((RoomData.RoomType _, int weight) in pool)
             total += weight;
 
-        int roll = RandomManager.Range(total);
+        if (total is <= 0 or > int.MaxValue)
+        {
+            Mod98Plugin.LogError($"room pool for zone {(int)zone}: total weight {total} is out of range, vanilla rooms are used");
+            type = default;
+            return false;
+        }
+
+        int roll = RandomManager.Range((int)total);
 
         foreach ((RoomData.RoomType roomType, int weight) in pool)
         {

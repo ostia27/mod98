@@ -13,45 +13,40 @@ namespace Mod98;
 [HarmonyPatch(typeof(Breakable), "GetBreakableTypes")]
 internal static class BreakablePatch
 {
-    private static bool swapped;
-
-    private static ZoneManager.ZoneIDs previousZone;
-
     [HarmonyPrefix]
-    private static void Prefix()
+    private static void Prefix(out ZoneManager.ZoneIDs? __state)
     {
-        swapped = false;
+        __state = null;
 
         try
         {
-            ZoneManager.ZoneIDs artZone = ZoneRegistry.ArtZoneOf(GameManager.currentZone);
-            if (artZone == GameManager.currentZone)
+            ZoneManager.ZoneIDs zone = GameManager.currentZone;
+            ZoneManager.ZoneIDs artZone = ZoneRegistry.ArtZoneOf(zone);
+            if (artZone == zone)
                 return;
 
-            previousZone = GameManager.currentZone;
             GameManager.currentZone = artZone;
-            swapped = true;
+            __state = zone;
         }
         catch (Exception)
         {
-            swapped = false;
+            // Leave the zone untouched.
         }
     }
 
     [HarmonyFinalizer]
-    private static void Finalizer()
+    private static void Finalizer(ZoneManager.ZoneIDs? __state)
     {
         try
         {
-            if (!swapped)
+            if (__state is null)
                 return;
 
-            swapped = false;
-            GameManager.currentZone = previousZone;
+            GameManager.currentZone = __state.Value;
         }
         catch (Exception)
         {
-            // A failed restore must not throw out of the room generator.
+            // Restore the zone even if the generator threw.
         }
     }
 }

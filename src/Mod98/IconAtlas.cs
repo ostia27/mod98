@@ -10,14 +10,20 @@ namespace Mod98;
 
 /// <summary>
 /// Runtime extension of the game's atlases.
-/// The game has no shared "give me the icon rectangle" function: 12+ places compute <c>36 * SpriteIndex</c>
-/// themselves, but all of them take the texture from <see cref="ResourceManager.GetSprite"/>, so returning an
-/// atlas with the mod cells appended is enough — those places pick it up without patches.
+/// A dozen call sites compute the icon rectangle from <c>SpriteIndex</c>, but they all read the texture from
+/// <see cref="ResourceManager.GetSprite"/>. Returning the atlas with mod cells appended therefore reaches
+/// every caller without patching them.
 /// </summary>
 internal static class IconAtlas
 {
     /// <summary>Edge of one monster cell; an enemy sprite is four cells in a row.</summary>
     internal const int MonsterCell = 48;
+
+    /// <summary>Edge of one weapon icon cell, as the game draws it.</summary>
+    internal const int WeaponCell = 36;
+
+    /// <summary>Edge of one passive icon cell, as the game draws it.</summary>
+    internal const int PassiveCell = 32;
 
     /// <summary>Frames one mod enemy occupies in the monster atlas.</summary>
     internal const int MonsterFrames = 4;
@@ -32,49 +38,49 @@ internal static class IconAtlas
         SpriteID.Spr_Monsters_Outlined,
     };
 
-    private sealed class Spec
+    private sealed class AtlasState
     {
         public int Cell;
         public int Rows;
         public int BaseSlot;
-        public List<Art> Icons = new();
-        public List<Art> Enemies = new();
+        public List<SpriteImage> Icons = new();
+        public List<SpriteImage> Enemies = new();
         public bool Built;
         public int EnemyRowStart = -1;
     }
 
-    private sealed class Art
+    private sealed class SpriteImage
     {
         public int Width;
         public int Height;
         public Color[] Pixels = Array.Empty<Color>();
     }
 
-    private static readonly Dictionary<SpriteID, Spec> Atlases = new()
+    private static readonly Dictionary<SpriteID, AtlasState> Atlases = new()
     {
         // 36x36, five rows: row 0 is the plain icon, rows 1..4 animate the evolved weapon.
-        [SpriteID.Spr_UI_WeaponIcons] = new Spec { Cell = 36, Rows = 5, BaseSlot = 32 },
+        [SpriteID.Spr_UI_WeaponIcons] = new AtlasState { Cell = WeaponCell, Rows = 5, BaseSlot = 32 },
         // 32x32, one row.
-        [SpriteID.Spr_UI_PassiveIcons] = new Spec { Cell = 32, Rows = 1, BaseSlot = 32 },
-        // Monster atlases only grow by whole rows, so mod art never overwrites vanilla cells.
-        [SpriteID.Spr_Monsters_Normal] = new Spec { Cell = MonsterCell },
-        [SpriteID.Spr_Monsters_Outlined] = new Spec { Cell = MonsterCell },
+        [SpriteID.Spr_UI_PassiveIcons] = new AtlasState { Cell = PassiveCell, Rows = 1, BaseSlot = 32 },
+        // Monster atlases only grow by whole rows, so mod images never overwrite vanilla cells.
+        [SpriteID.Spr_Monsters_Normal] = new AtlasState { Cell = MonsterCell },
+        [SpriteID.Spr_Monsters_Outlined] = new AtlasState { Cell = MonsterCell },
     };
 
     /// <summary>Reserves a cell and returns the index to use for <c>SpriteIndex</c>, or -1 when the atlas is already built.</summary>
     public static int Register(SpriteID atlasId, Color[] pixels, int width, int height)
     {
-        Spec spec = Atlases[atlasId];
+        AtlasState layout = Atlases[atlasId];
 
-        if (spec.Built)
+        if (layout.Built)
         {
             Mod98Plugin.LogError($"icon for {atlasId} rejected: the atlas was already built, register icons during Load()");
             return -1;
         }
 
-        int slot = spec.BaseSlot + spec.Icons.Count;
+        int slot = layout.BaseSlot + layout.Icons.Count;
 
-        spec.Icons.Add(new Art
+        layout.Icons.Add(new SpriteImage
         {
             Width = width,
             Height = height,
@@ -91,7 +97,7 @@ internal static class IconAtlas
             return -1;
 
         foreach (SpriteID id in MonsterAtlases)
-            Atlases[id].Enemies.Add(new Art { Width = width, Height = height, Pixels = pixels });
+            Atlases[id].Enemies.Add(new SpriteImage { Width = width, Height = height, Pixels = pixels });
 
         return Atlases[SpriteID.Spr_Monsters_Normal].Enemies.Count - 1;
     }
@@ -102,23 +108,23 @@ internal static class IconAtlas
         x = 0;
         y = 0;
 
-        if (!Atlases.TryGetValue(atlasId, out Spec? spec) || spec.EnemyRowStart < 0)
+        if (!Atlases.TryGetValue(atlasId, out AtlasState? layout) || layout.EnemyRowStart < 0)
             return false;
 
-        if (enemyIndex < 0 || enemyIndex >= spec.Enemies.Count)
+        if (enemyIndex < 0 || enemyIndex >= layout.Enemies.Count)
             return false;
 
-        x = enemyIndex % EnemiesPerRow * MonsterFrames * spec.Cell;
-        y = (spec.EnemyRowStart + enemyIndex / EnemiesPerRow) * spec.Cell;
+        x = enemyIndex % EnemiesPerRow * MonsterFrames * layout.Cell;
+        y = (layout.EnemyRowStart + enemyIndex / EnemiesPerRow) * layout.Cell;
         return true;
     }
 
     /// <summary>First call for an extended atlas returns the extended texture.</summary>
     public static void OnSpriteResolved(SpriteID id, ref Texture2D result)
     {
-        if (result is null || !Atlases.TryGetValue(id, out Spec? spec))
+        if (result is null || !Atlases.TryGetValue(id, out AtlasState? layout))
             return;
-        if (spec.Built || (spec.Icons.Count == 0 && spec.Enemies.Count == 0))
+        if (layout.Built || (layout.Icons.Count == 0 && layout.Enemies.Count == 0))
             return;
 
         var sw = Stopwatch.StartNew();
@@ -130,19 +136,17 @@ internal static class IconAtlas
             return;
         }
 
-        spec.Built = true;
+        int vanillaCols = Math.Max(1, result.Width / layout.Cell);
+        int vanillaRows = Math.Max(1, result.Height / layout.Cell);
+        int enemyRows = (layout.Enemies.Count + EnemiesPerRow - 1) / EnemiesPerRow;
 
-        int vanillaCols = Math.Max(1, result.Width / spec.Cell);
-        int vanillaRows = Math.Max(1, result.Height / spec.Cell);
-        int enemyRows = (spec.Enemies.Count + EnemiesPerRow - 1) / EnemiesPerRow;
-
-        int cols = spec.Enemies.Count > 0
+        int cols = layout.Enemies.Count > 0
             ? Math.Max(vanillaCols, MonsterColumns)
-            : Math.Max(vanillaCols, spec.BaseSlot + spec.Icons.Count);
-        int rows = Math.Max(vanillaRows, spec.Rows) + enemyRows;
+            : Math.Max(vanillaCols, layout.BaseSlot + layout.Icons.Count);
+        int rows = Math.Max(vanillaRows, layout.Rows) + enemyRows;
 
-        int width = cols * spec.Cell;
-        int height = rows * spec.Cell;
+        int width = cols * layout.Cell;
+        int height = rows * layout.Cell;
 
         var vanilla = new Color[result.Width * result.Height];
         result.GetData(vanilla);
@@ -153,32 +157,33 @@ internal static class IconAtlas
             Array.Copy(vanilla, y * result.Width, pixels, y * width, result.Width);
 
         // Icons are repeated on every row: the weapon atlas animates the evolved icon down the rows.
-        for (int i = 0; i < spec.Icons.Count; i++)
+        for (int i = 0; i < layout.Icons.Count; i++)
         {
-            Art icon = spec.Icons[i];
-            int x0 = (spec.BaseSlot + i) * spec.Cell;
+            SpriteImage icon = layout.Icons[i];
+            int x0 = (layout.BaseSlot + i) * layout.Cell;
 
             for (int row = 0; row < rows; row++)
-                Blit(pixels, width, icon, x0, row * spec.Cell, spec.Cell, spec.Cell);
+                Blit(pixels, width, icon, x0, row * layout.Cell, layout.Cell, layout.Cell);
         }
 
-        spec.EnemyRowStart = vanillaRows;
+        layout.EnemyRowStart = vanillaRows;
 
-        for (int i = 0; i < spec.Enemies.Count; i++)
+        for (int i = 0; i < layout.Enemies.Count; i++)
         {
-            Art enemy = spec.Enemies[i];
-            int x0 = i % EnemiesPerRow * MonsterFrames * spec.Cell;
-            int y0 = (vanillaRows + i / EnemiesPerRow) * spec.Cell;
+            SpriteImage enemy = layout.Enemies[i];
+            int x0 = i % EnemiesPerRow * MonsterFrames * layout.Cell;
+            int y0 = (vanillaRows + i / EnemiesPerRow) * layout.Cell;
 
             for (int frame = 0; frame < MonsterFrames; frame++)
             {
-                int srcX = enemy.Width >= spec.Cell * MonsterFrames ? frame * spec.Cell : 0;
-                Blit(pixels, width, enemy, srcX, 0, x0 + frame * spec.Cell, y0, spec.Cell, spec.Cell);
+                int srcX = enemy.Width >= layout.Cell * MonsterFrames ? frame * layout.Cell : 0;
+                Blit(pixels, width, enemy, srcX, 0, x0 + frame * layout.Cell, y0, layout.Cell, layout.Cell);
             }
         }
 
         var extended = new Texture2D(device, width, height);
         extended.SetData(pixels);
+        layout.Built = true;
 
         try
         {
@@ -187,34 +192,34 @@ internal static class IconAtlas
         }
         catch (Exception)
         {
-            // The texture is returned anyway; a stale cache only costs one rebuild.
+            // Return the new texture even if the cache write failed.
         }
 
         Mod98Plugin.LogInfo(
             $"atlas {id} extended: {result.Width}x{result.Height} -> {width}x{height}, " +
-            $"mod cells={spec.Icons.Count + spec.Enemies.Count}, {sw.Elapsed.TotalMilliseconds:F1} ms, " +
+            $"mod cells={layout.Icons.Count + layout.Enemies.Count}, {sw.Elapsed.TotalMilliseconds:F1} ms, " +
             $"{width * height * 4 / 1024 / 1024.0:F1} MB");
 
         result = extended;
     }
 
-    private static void Blit(Color[] target, int targetWidth, Art art, int x0, int y0, int maxWidth, int maxHeight) =>
-        Blit(target, targetWidth, art, 0, 0, x0, y0, maxWidth, maxHeight);
+    private static void Blit(Color[] target, int targetWidth, SpriteImage image, int x0, int y0, int maxWidth, int maxHeight) =>
+        Blit(target, targetWidth, image, 0, 0, x0, y0, maxWidth, maxHeight);
 
-    private static void Blit(Color[] target, int targetWidth, Art art,
+    private static void Blit(Color[] target, int targetWidth, SpriteImage image,
                              int srcX, int srcY, int x0, int y0, int width, int height)
     {
-        int copyW = Math.Min(Math.Min(width, art.Width - srcX), art.Width);
-        int copyH = Math.Min(Math.Min(height, art.Height - srcY), art.Height);
+        int copyW = Math.Min(Math.Min(width, image.Width - srcX), image.Width);
+        int copyH = Math.Min(Math.Min(height, image.Height - srcY), image.Height);
 
         for (int y = 0; y < copyH; y++)
         {
-            int srcRow = (srcY + y) * art.Width + srcX;
+            int srcRow = (srcY + y) * image.Width + srcX;
             int dstRow = (y0 + y) * targetWidth + x0;
 
             for (int x = 0; x < copyW; x++)
             {
-                Color c = art.Pixels[srcRow + x];
+                Color c = image.Pixels[srcRow + x];
                 // Game atlases come from the content pipeline with premultiplied alpha, so mod pixels are
                 // converted the same way; otherwise every mod sprite gets a dark fringe.
                 if (c.A is > 0 and < 255)

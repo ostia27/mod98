@@ -13,10 +13,7 @@ using Microsoft.Xna.Framework.Graphics;
 
 namespace Mod98;
 
-/// <summary>
-/// API state: assets, registered types and handed-out item ids.
-/// <see cref="Api"/> is a thin static wrapper; the mechanics live here.
-/// </summary>
+/// <summary>State behind the <see cref="Api"/> facade: assets, registered types and reserved item ids.</summary>
 internal sealed class ApiState
 {
     internal const int FirstReservedItemId = 9000;
@@ -31,13 +28,15 @@ internal sealed class ApiState
     private readonly List<Type> itemDropTypes = new();
 
     private readonly Dictionary<int, string> reservedItemIds = new();
+    private readonly Dictionary<Type, ItemIDs> itemIds = new();
     private int nextItemId = FirstReservedItemId;
+
+    /// <summary>True when a registered item could not be constructed, so its ItemID is unknown.</summary>
+    internal bool HasUnresolvedItemIds { get; private set; }
 
     private ApiState()
     {
     }
-
-    // ------------------------------------------------------------------ assets
 
     /// <summary>True if another mod already took the name.</summary>
     internal bool RegisterSprite(string assetName, Texture2D texture)
@@ -60,8 +59,6 @@ internal sealed class ApiState
     internal bool TryGetSound(string assetName, out SoundEffect? sound) =>
         sounds.TryGetValue(assetName, out sound);
 
-    // ------------------------------------------------------------------ items
-
     internal bool RegisterWeapon(Type weaponType)
     {
         if (weaponTypes.Contains(weaponType))
@@ -70,6 +67,7 @@ internal sealed class ApiState
         weaponTypes.Add(weaponType);
         AddToLookup(WeaponLookup.WeaponTypes, weaponType);
         AddToItemPool();
+        TrackItemId(weaponType);
         ReportIdCollisions();
         return true;
     }
@@ -82,6 +80,7 @@ internal sealed class ApiState
         passiveTypes.Add(passiveType);
         AddToLookup(PassiveLookup.PassiveTypes, passiveType);
         AddToItemPool();
+        TrackItemId(passiveType);
         ReportIdCollisions();
         return true;
     }
@@ -94,6 +93,7 @@ internal sealed class ApiState
         itemDropTypes.Add(itemDropType);
         AddToLookup(ItemDropLookup.ItemDropTypes, itemDropType);
         AddToItemPool();
+        TrackItemId(itemDropType);
         ReportIdCollisions();
         return true;
     }
@@ -115,8 +115,8 @@ internal sealed class ApiState
     private bool IsClaimedByRegisteredItem(int rawId)
     {
         var id = (ItemIDs)rawId;
-        foreach (Type type in AllRegisteredTypes())
-            if (TryReadItemId(type, out ItemIDs claimed) && claimed == id)
+        foreach (ItemIDs claimed in itemIds.Values)
+            if (claimed == id)
                 return true;
 
         return false;
@@ -132,37 +132,42 @@ internal sealed class ApiState
         {
             var seen = new Dictionary<ItemIDs, Type>();
 
-            foreach ((int id, string owner) in reservedItemIds)
-            {
-                if (!seen.ContainsKey((ItemIDs)id))
-                    seen[(ItemIDs)id] = null!;
-            }
             foreach (Type type in AllRegisteredTypes())
             {
-                if (!TryReadItemId(type, out ItemIDs id))
+                if (!itemIds.TryGetValue(type, out ItemIDs id))
                     continue;
 
                 if (seen.TryGetValue(id, out Type? other) && other != type)
+                {
                     Mod98Plugin.LogError(
                         $"ItemID {(int)id} is used by both '{other.FullName}' and '{type.FullName}'; one will shadow the other");
-                else
-                    seen[id] = type;
+                    continue;
+                }
+
+                seen[id] = type;
             }
         }
         catch (Exception)
         {
-            // Diagnostics must not block registration.
+            // Collision reporting is diagnostic; a failure here is ignored.
         }
     }
 
     /// <summary>True if a mod registered this item id; the save sanitizer relies on it.</summary>
-    internal bool IsRegisteredItem(ItemIDs id)
-    {
-        foreach (Type type in AllRegisteredTypes())
-            if (TryReadItemId(type, out ItemIDs claimed) && claimed == id)
-                return true;
+    internal bool IsRegisteredItem(ItemIDs id) => itemIds.ContainsValue(id);
 
-        return false;
+    /// <summary>Reads an item id once, at registration, and remembers it for the save sanitizer.</summary>
+    private void TrackItemId(Type type)
+    {
+        if (TryReadItemId(type, out ItemIDs id))
+        {
+            itemIds[type] = id;
+            return;
+        }
+
+        HasUnresolvedItemIds = true;
+        Mod98Plugin.LogWarning(
+            $"item '{type.FullName}': ItemID could not be read; save entries with numeric ids are kept this session");
     }
 
     /// <summary>Called after every <c>AllItemPool.Reset()</c>, which rebuilds the item list.</summary>
@@ -183,7 +188,7 @@ internal sealed class ApiState
             }
             catch (Exception)
             {
-                // One broken mod type must not break the game.
+                // A type that fails to construct is skipped.
             }
         }
     }
@@ -196,7 +201,7 @@ internal sealed class ApiState
         }
         catch (Exception)
         {
-            // The pool does not exist yet; items are added after its Reset().
+            // The pool is created later; Reset() adds the items then.
         }
     }
 
@@ -225,7 +230,6 @@ internal sealed class ApiState
         }
         catch (Exception)
         {
-            // A type without a parameterless constructor cannot be a registered item.
         }
 
         return false;

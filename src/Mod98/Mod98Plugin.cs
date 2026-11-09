@@ -9,14 +9,14 @@ using DesktopSurvivors.Managers;
 
 namespace Mod98;
 
-/// <summary>BepInEx entry point; also owns the log source the rest of the library writes to.</summary>
+/// <summary>BepInEx entry point and the shared log source.</summary>
 [BepInPlugin(PluginGuid, PluginName, Api.Version)]
 public sealed class Mod98Plugin : BasePlugin
 {
     /// <summary>GUID dependent mods reference in <c>[BepInDependency]</c>.</summary>
     public const string PluginGuid = "mod98";
 
-    /// <summary>Name reported to BepInEx.</summary>
+    /// <summary>Name BepInEx shows for the plugin.</summary>
     public const string PluginName = "Mod98";
 
     private const int KillsPerLog = 10;
@@ -27,33 +27,35 @@ public sealed class Mod98Plugin : BasePlugin
 
     private static readonly List<string> pendingLog = new();
 
-    /// <summary>Shared log source; messages written before <see cref="Load"/> are buffered and flushed there.</summary>
     internal static void LogError(string message) => Write(LogLevel.Error, message);
 
-    /// <summary>Warning-level line.</summary>
     internal static void LogWarning(string message) => Write(LogLevel.Warning, message);
 
-    /// <summary>Info-level line.</summary>
     internal static void LogInfo(string message) => Write(LogLevel.Info, message);
 
+    // Messages written before Load() are buffered and replayed when BepInEx attaches the logger.
     private static void Write(LogLevel level, string message)
     {
-        if (log is not null)
-        {
-            log.Log(level, message);
-            return;
-        }
-
         lock (pendingLog)
-            pendingLog.Add($"[{level}] {message}");
+        {
+            if (log is null)
+            {
+                pendingLog.Add($"[{level}] {message}");
+                return;
+            }
+
+            log.Log(level, message);
+        }
     }
 
-    private static void FlushPendingLog()
+    private static void AttachLog(ManualLogSource source)
     {
         lock (pendingLog)
         {
+            log = source;
+
             foreach (string line in pendingLog)
-                log?.LogMessage(line);
+                source.LogMessage(line);
             pendingLog.Clear();
         }
     }
@@ -61,8 +63,7 @@ public sealed class Mod98Plugin : BasePlugin
     /// <summary>Applies the Harmony patches and starts the event feed.</summary>
     public override void Load()
     {
-        log = Log;
-        FlushPendingLog();
+        AttachLog(Log);
 
         Log.LogInfo($"Mod98 {Api.Version} loaded, game build {ReadGameVersion()}");
 
