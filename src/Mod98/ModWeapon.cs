@@ -6,7 +6,6 @@ using System.Reflection;
 using DesktopSurvivors.Behaviors.Weapons;
 using DesktopSurvivors.Core;
 using DesktopSurvivors98.Shared.Items;
-using Microsoft.Xna.Framework.Audio;
 
 namespace Mod98;
 
@@ -17,7 +16,7 @@ namespace Mod98;
 /// </summary>
 public abstract class ModWeapon : Weapon
 {
-    /// <summary>Loaded sounds and failed loads, so a shot does not hit the disk or the log every frame.</summary>
+    /// <summary>Registered sound ids and failed registrations, so a shot does not hit the disk or the log every frame.</summary>
     private static readonly Dictionary<string, SoundEntry> Sounds = new(StringComparer.OrdinalIgnoreCase);
 
     private static readonly object SoundsLock = new();
@@ -25,7 +24,6 @@ public abstract class ModWeapon : Weapon
     private sealed class SoundEntry
     {
         public SoundID Id;
-        public SoundEffect? Sound;
         public bool Failed;
     }
 
@@ -96,19 +94,30 @@ public abstract class ModWeapon : Weapon
     }
 
     /// <summary>
-    /// Plays a WAV file relative to the mod DLL. The first call loads the file, reserves a custom
-    /// <see cref="SoundID"/> and registers it; later calls reuse the cached sound.
-    /// A missing or unreadable file logs once and does nothing.
+    /// Plays a WAV file relative to the mod DLL. Kept as the original entry point; forwards to
+    /// <see cref="PlayCustomSound(string, float, float, float)"/>.
     /// </summary>
     /// <param name="path">Path relative to the mod DLL; <c>.wav</c> is appended when no extension is given.</param>
     /// <param name="volume">Playback volume, clamped to 0..1.</param>
     /// <param name="pitch">Playback pitch, clamped to -1..1.</param>
     /// <param name="pan">Playback pan, clamped to -1..1.</param>
-    protected void PlaySound(string path, float volume = 1f, float pitch = 0f, float pan = 0f)
+    protected void PlaySound(string path, float volume = 1f, float pitch = 0f, float pan = 0f) =>
+        PlayCustomSound(path, volume, pitch, pan);
+
+    /// <summary>
+    /// Plays a WAV file relative to the mod DLL. The first call loads the file and registers a custom
+    /// <see cref="SoundID"/> through <see cref="Api.RegisterSound(Assembly, string)"/>; later calls reuse the
+    /// cached id. A missing or unreadable file is logged and cached too, so it is reported once.
+    /// </summary>
+    /// <param name="path">Path relative to the mod DLL; <c>.wav</c> is appended when no extension is given.</param>
+    /// <param name="volume">Playback volume, clamped to 0..1.</param>
+    /// <param name="pitch">Playback pitch, clamped to -1..1.</param>
+    /// <param name="pan">Playback pan, clamped to -1..1.</param>
+    protected void PlayCustomSound(string path, float volume = 1f, float pitch = 0f, float pan = 0f)
     {
         if (string.IsNullOrWhiteSpace(path))
         {
-            Mod98Plugin.LogError($"{GetType().FullName}: {nameof(PlaySound)} needs a sound path");
+            Mod98Plugin.LogError($"{GetType().FullName}: {nameof(PlayCustomSound)} needs a sound path");
             return;
         }
 
@@ -122,7 +131,8 @@ public abstract class ModWeapon : Weapon
         {
             if (!Sounds.TryGetValue(key, out SoundEntry? cached))
             {
-                cached = LoadSound(owner, relativePath);
+                SoundID id = Api.RegisterSound(owner, relativePath);
+                cached = new SoundEntry { Id = id, Failed = (int)id < 0 };
                 Sounds[key] = cached;
             }
 
@@ -143,54 +153,6 @@ public abstract class ModWeapon : Weapon
         catch (Exception e)
         {
             Mod98Plugin.LogError($"{GetType().FullName}: playing '{relativePath}' failed: {e.Message}");
-        }
-    }
-
-    /// <summary>Resolves one sound, loading and registering it on first use; failures are cached as well.</summary>
-    private static SoundEntry LoadSound(Assembly owner, string relativePath)
-    {
-        var entry = new SoundEntry { Failed = true };
-
-        if (!FileExists(owner, relativePath))
-        {
-            Mod98Plugin.LogError(
-                $"{nameof(ModWeapon)}: sound file not found: '{relativePath}' next to '{owner.GetName().Name}'");
-            return entry;
-        }
-
-        SoundEffect? sound = Api.LoadSound(owner, relativePath);
-        if (sound is null)
-            return entry;
-
-        SoundID id = Api.ReserveSoundId();
-        if ((int)id < 0)
-        {
-            Mod98Plugin.LogError($"{nameof(ModWeapon)}: no custom sound id left for '{relativePath}'");
-            return entry;
-        }
-
-        if (!Api.RegisterSound(id, sound))
-            return entry;
-
-        entry.Id = id;
-        entry.Sound = sound;
-        entry.Failed = false;
-        return entry;
-    }
-
-    private static bool FileExists(Assembly owner, string relativePath)
-    {
-        try
-        {
-            string? directory = Path.GetDirectoryName(owner.Location);
-            if (string.IsNullOrEmpty(directory))
-                return false;
-
-            return File.Exists(Path.GetFullPath(Path.Combine(directory, relativePath)));
-        }
-        catch (Exception)
-        {
-            return false;
         }
     }
 

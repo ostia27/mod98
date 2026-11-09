@@ -153,6 +153,69 @@ public static partial class Api
         }
     }
 
+    /// <summary>Loads a WAV file next to the calling mod's DLL and registers it as a custom sound.</summary>
+    /// <param name="relativePath">Path relative to the mod DLL; <c>.wav</c> is appended when no extension is given.</param>
+    /// <returns>
+    /// The custom <see cref="SoundID"/> to pass to <c>SoundPlayer.PlaySound</c>, or <c>(SoundID)(-1)</c> if the
+    /// file cannot be loaded or registered.
+    /// </returns>
+    [MethodImpl(MethodImplOptions.NoInlining)] // otherwise GetCallingAssembly resolves to this assembly
+    public static SoundID RegisterSound(string relativePath) =>
+        RegisterSound(Assembly.GetCallingAssembly(), relativePath);
+
+    /// <summary>Loads a sound relative to an explicit mod assembly and registers it as a custom sound.</summary>
+    /// <param name="owner">Assembly whose directory holds the file; pass a helper's assembly from another DLL.</param>
+    /// <param name="relativePath">Path relative to the mod DLL; <c>.wav</c> is appended when no extension is given.</param>
+    /// <returns>
+    /// The custom <see cref="SoundID"/> to pass to <c>SoundPlayer.PlaySound</c>, or <c>(SoundID)(-1)</c> if the
+    /// file cannot be loaded or registered.
+    /// </returns>
+    public static SoundID RegisterSound(Assembly owner, string relativePath)
+    {
+        try
+        {
+            if (owner is null)
+            {
+                LogError($"{nameof(RegisterSound)}: owner assembly is null");
+                return (SoundID)(-1);
+            }
+
+            if (string.IsNullOrWhiteSpace(relativePath))
+            {
+                LogError($"{nameof(RegisterSound)}: relativePath is empty");
+                return (SoundID)(-1);
+            }
+
+            string path = Path.HasExtension(relativePath) ? relativePath : relativePath + ".wav";
+
+            SoundEffect? sound = LoadSound(owner, path);
+            if (sound is null)
+                return (SoundID)(-1);
+
+            SoundID id = ReserveSoundId();
+            if ((int)id < 0)
+            {
+                LogError($"{nameof(RegisterSound)}('{relativePath}'): no custom sound id left");
+                return (SoundID)(-1);
+            }
+
+            // The bool overload stores the sound under the numeric id, which is what SoundPatch resolves.
+            if (!RegisterSound(id, sound))
+            {
+                LogError($"{nameof(RegisterSound)}('{relativePath}'): registration was rejected");
+                return (SoundID)(-1);
+            }
+
+            LogInfo($"custom sound '{path}' registered as id {(int)id}");
+            return id;
+        }
+        catch (Exception e)
+        {
+            LogError($"{nameof(RegisterSound)}('{relativePath}') failed: {e}");
+            return (SoundID)(-1);
+        }
+    }
+
     /// <summary>Reserves a custom <see cref="SoundID"/> at or above 10000 for a mod sound.</summary>
     /// <returns>
     /// The id to pass to <see cref="RegisterSound(SoundID, SoundEffect)"/>;
