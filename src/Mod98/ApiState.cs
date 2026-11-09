@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using DesktopSurvivor.Managers;
 using DesktopSurvivors.Behaviors.Pickup;
@@ -155,6 +156,71 @@ internal sealed class ApiState
 
     /// <summary>True if a mod registered this item id; the save sanitizer relies on it.</summary>
     internal bool IsRegisteredItem(ItemIDs id) => itemIds.ContainsValue(id);
+
+    /// <summary>True if a weapon registered through <see cref="Api.RegisterWeapon(Type)"/> claims <paramref name="id"/>.</summary>
+    internal bool IsRegisteredWeapon(ItemIDs id)
+    {
+        foreach (Type type in weaponTypes)
+            if (itemIds.TryGetValue(type, out ItemIDs registered) && registered == id)
+                return true;
+
+        return false;
+    }
+
+    /// <summary>
+    /// Finds a registered weapon by type name, numeric item id or title.
+    /// Only weapons whose item id is known take part.
+    /// </summary>
+    internal bool TryGetWeaponItemId(string? name, out ItemIDs id)
+    {
+        id = default;
+
+        if (string.IsNullOrWhiteSpace(name))
+            return false;
+
+        string wanted = name.Trim();
+
+        foreach (Type type in weaponTypes)
+        {
+            if (itemIds.TryGetValue(type, out ItemIDs candidate) &&
+                string.Equals(type.Name, wanted, StringComparison.OrdinalIgnoreCase))
+            {
+                id = candidate;
+                return true;
+            }
+        }
+
+        // A pack may name a weapon the way a save does; only a registered id is accepted.
+        if (int.TryParse(wanted, NumberStyles.Integer, CultureInfo.InvariantCulture, out int numeric) &&
+            IsRegisteredWeapon((ItemIDs)numeric))
+        {
+            id = (ItemIDs)numeric;
+            return true;
+        }
+
+        // The title is readable only from an instance; this pass runs only when the type name missed.
+        foreach (Type type in weaponTypes)
+        {
+            if (!itemIds.TryGetValue(type, out ItemIDs candidate))
+                continue;
+
+            try
+            {
+                if (Activator.CreateInstance(type) is Weapon weapon &&
+                    string.Equals(weapon.Title, wanted, StringComparison.OrdinalIgnoreCase))
+                {
+                    id = candidate;
+                    return true;
+                }
+            }
+            catch (Exception)
+            {
+                // A weapon that cannot be constructed has no readable title.
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>Reads an item id once, at registration, and remembers it for the save sanitizer.</summary>
     private void TrackItemId(Type type)

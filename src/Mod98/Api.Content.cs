@@ -8,6 +8,7 @@ using BepInEx.NET.Common;
 using DesktopSurvivors.Behaviors.Pickup;
 using DesktopSurvivors.Behaviors.Weapons;
 using DesktopSurvivors.Items.Passives;
+using DesktopSurvivors98.Shared.Items;
 
 namespace Mod98;
 
@@ -36,6 +37,26 @@ public static partial class Api
 
     /// <summary>Generic form of <see cref="RegisterItemDrop(Type)"/>; <typeparamref name="T"/> must be creatable by the game.</summary>
     public static bool RegisterItemDrop<T>() where T : ItemDrop, new() => RegisterItemDrop(typeof(T));
+
+    /// <summary>Resolves the <see cref="ItemIDs"/> of a weapon registered through <see cref="RegisterWeapon(Type)"/>.</summary>
+    /// <param name="name">Weapon type name (for example <c>TestWeapon</c>), weapon title, or numeric item id.</param>
+    /// <param name="id">Item id of the matching weapon; <c>default</c> when no registered weapon matches.</param>
+    /// <returns><c>true</c> if a registered weapon matches; otherwise <c>false</c>.</returns>
+    /// <remarks>Never throws; an unexpected failure is logged as an error.</remarks>
+    public static bool TryGetWeaponItemId(string name, out ItemIDs id)
+    {
+        id = default;
+
+        try
+        {
+            return State.TryGetWeaponItemId(name, out id);
+        }
+        catch (Exception e)
+        {
+            LogError($"{nameof(TryGetWeaponItemId)}('{name}') failed: {e}");
+            return false;
+        }
+    }
 
     private static bool RegisterContent(string caller, string kind, Type? type, Type baseType, Func<Type, bool> register)
     {
