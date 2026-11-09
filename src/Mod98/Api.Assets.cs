@@ -14,33 +14,45 @@ namespace Mod98;
 public static partial class Api
 {
     /// <summary>Replaces the vanilla sprite loaded for <paramref name="assetName"/> (a <see cref="SpriteID"/> name).</summary>
-    public static void RegisterSprite(string assetName, Texture2D texture)
+    /// <returns>True when the override is registered; false for an unknown name, a null texture or an internal error.</returns>
+    public static bool RegisterSprite(string assetName, Texture2D texture)
     {
         try
         {
             if (string.IsNullOrEmpty(assetName))
             {
                 LogError($"{nameof(RegisterSprite)}: assetName is empty");
-                return;
+                return false;
+            }
+
+            if (!Enum.TryParse(assetName, out SpriteID id) || !Enum.IsDefined(id))
+            {
+                LogError($"{nameof(RegisterSprite)}('{assetName}'): not a {nameof(SpriteID)} name, check the spelling");
+                return false;
             }
 
             if (texture is null)
             {
                 LogError($"{nameof(RegisterSprite)}('{assetName}'): texture is null");
-                return;
+                return false;
             }
 
-            if (State.RegisterSprite(assetName, texture))
-                LogWarning($"sprite '{assetName}' already overridden by another mod; last writer wins");
+            // The game looks the override up by id.ToString(), so a differently cased name is stored canonically.
+            if (State.RegisterSprite(id.ToString(), texture))
+                LogWarning($"sprite '{id}' already overridden by another mod; last writer wins");
+
+            return true;
         }
         catch (Exception e)
         {
             LogError($"{nameof(RegisterSprite)}('{assetName}') failed: {e}");
+            return false;
         }
     }
 
     /// <summary>Typed form of <see cref="RegisterSprite(string, Texture2D)"/>.</summary>
-    public static void RegisterSprite(SpriteID id, Texture2D texture) => RegisterSprite(id.ToString(), texture);
+    /// <returns>True when the override is registered; false for a null texture or an internal error.</returns>
+    public static bool RegisterSprite(SpriteID id, Texture2D texture) => RegisterSprite(id.ToString(), texture);
 
     /// <summary>The sprite registered by a mod for <paramref name="assetName"/>.</summary>
     public static bool TryGetSprite(string assetName, [NotNullWhen(true)] out Texture2D? texture)
@@ -64,33 +76,45 @@ public static partial class Api
         TryGetSprite(id.ToString(), out texture);
 
     /// <summary>Replaces the vanilla sound loaded for <paramref name="assetName"/> (a <see cref="SoundID"/> name).</summary>
-    public static void RegisterSound(string assetName, SoundEffect sound)
+    /// <returns>True when the override is registered; false for an unknown name, a null sound or an internal error.</returns>
+    public static bool RegisterSound(string assetName, SoundEffect sound)
     {
         try
         {
             if (string.IsNullOrEmpty(assetName))
             {
                 LogError($"{nameof(RegisterSound)}: assetName is empty");
-                return;
+                return false;
+            }
+
+            if (!Enum.TryParse(assetName, out SoundID id) || !Enum.IsDefined(id))
+            {
+                LogError($"{nameof(RegisterSound)}('{assetName}'): not a {nameof(SoundID)} name, check the spelling");
+                return false;
             }
 
             if (sound is null)
             {
                 LogError($"{nameof(RegisterSound)}('{assetName}'): sound is null");
-                return;
+                return false;
             }
 
-            if (State.RegisterSound(assetName, sound))
-                LogWarning($"sound '{assetName}' already overridden by another mod; last writer wins");
+            // The game looks the override up by id.ToString(), so a differently cased name is stored canonically.
+            if (State.RegisterSound(id.ToString(), sound))
+                LogWarning($"sound '{id}' already overridden by another mod; last writer wins");
+
+            return true;
         }
         catch (Exception e)
         {
             LogError($"{nameof(RegisterSound)}('{assetName}') failed: {e}");
+            return false;
         }
     }
 
     /// <summary>Typed form of <see cref="RegisterSound(string, SoundEffect)"/>.</summary>
-    public static void RegisterSound(SoundID id, SoundEffect sound) => RegisterSound(id.ToString(), sound);
+    /// <returns>True when the override is registered; false for a null sound or an internal error.</returns>
+    public static bool RegisterSound(SoundID id, SoundEffect sound) => RegisterSound(id.ToString(), sound);
 
     /// <summary>The sound registered by a mod for <paramref name="assetName"/>.</summary>
     public static bool TryGetSound(string assetName, [NotNullWhen(true)] out SoundEffect? sound)
@@ -211,10 +235,20 @@ public static partial class Api
 
     /// <summary>Registers a 36x36 weapon icon.</summary>
     /// <returns>The value to return from <c>Weapon.SpriteIndex</c>, or -1 if the icon was rejected.</returns>
+    public static int RegisterWeaponIcon(Color[] pixels) =>
+        RegisterWeaponIcon(pixels, IconAtlas.WeaponCell, IconAtlas.WeaponCell);
+
+    /// <summary>Registers a weapon icon of <paramref name="width"/>x<paramref name="height"/> pixels; anything but 36x36 is rejected.</summary>
+    /// <returns>The value to return from <c>Weapon.SpriteIndex</c>, or -1 if the icon was rejected.</returns>
     public static int RegisterWeaponIcon(Color[] pixels, int width, int height) =>
         RegisterIcon(SpriteID.Spr_UI_WeaponIcons, pixels, width, height, IconAtlas.WeaponCell);
 
     /// <summary>Registers a 32x32 passive icon.</summary>
+    /// <returns>The value to return from <c>PassiveItem.SpriteIndex</c>, or -1 if the icon was rejected.</returns>
+    public static int RegisterPassiveIcon(Color[] pixels) =>
+        RegisterPassiveIcon(pixels, IconAtlas.PassiveCell, IconAtlas.PassiveCell);
+
+    /// <summary>Registers a passive icon of <paramref name="width"/>x<paramref name="height"/> pixels; anything but 32x32 is rejected.</summary>
     /// <returns>The value to return from <c>PassiveItem.SpriteIndex</c>, or -1 if the icon was rejected.</returns>
     public static int RegisterPassiveIcon(Color[] pixels, int width, int height) =>
         RegisterIcon(SpriteID.Spr_UI_PassiveIcons, pixels, width, height, IconAtlas.PassiveCell);

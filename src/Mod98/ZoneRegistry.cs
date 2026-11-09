@@ -17,6 +17,8 @@ internal static class ZoneRegistry
     private static readonly Dictionary<string, ZoneManager.ZoneIDs> zoneIdsById = new(StringComparer.OrdinalIgnoreCase);
 
     private static readonly Dictionary<ZoneManager.ZoneIDs, ZoneManager.ZoneIDs> artZones = new();
+    private static readonly List<ZoneManager.ZoneIDs> customZones = new();
+    private static readonly HashSet<ZoneManager.ZoneIDs> customSet = new();
 
     private static int nextZoneId = FirstZoneId;
 
@@ -97,12 +99,20 @@ internal static class ZoneRegistry
 
         nextZoneId++;
         zoneIdsById[zone.Id] = zoneID;
+        customZones.Add(zoneID);
+        customSet.Add(zoneID);
         artZones[zoneID] = zone.ArtZone;
         zone.ZoneID = zoneID;
 
         ApplyWallpapers();
         return true;
     }
+
+    /// <summary>Zones registered by mods, in registration order.</summary>
+    internal static IReadOnlyList<ZoneManager.ZoneIDs> CustomZones => customZones;
+
+    /// <summary>True for a zone id handed out by <see cref="Api.RegisterZone"/>, that is, an id present in the registry.</summary>
+    internal static bool IsCustom(ZoneManager.ZoneIDs zoneID) => customSet.Contains(zoneID);
 
     /// <summary>Zone value a <see cref="Api.RegisterZone"/> id was assigned to; case is ignored.</summary>
     internal static bool TryGetZoneId(string id, out ZoneManager.ZoneIDs zoneID) =>

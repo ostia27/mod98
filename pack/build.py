@@ -2,7 +2,12 @@
 """Builds the published Mod98 archive from the installed game and the built plugin.
 
     python pack/build.py [game-path]
+
+The zip is written to a temporary file and checked against the expected release
+layout before `os.replace` publishes it. This script recreates `dist/`, so run
+`pack/build-packs.py` afterwards when the Packs archive is needed too.
 """
+import collections
 import json
 import os
 import re
@@ -24,7 +29,39 @@ LOCAL_HOOK = os.path.join(
     ROOT, "..", "bepinex-ds98", "bepinex", "Runtimes", "NET", "BepInEx.NET.CoreCLR",
     "bin", "NET.CoreCLR", "net6.0", "BepInEx.NET.CoreCLR.dll")
 PLUGIN = os.path.join(ROOT, "src", "Mod98", "bin", "Release", "net6.0", "Mod98.dll")
-STAGE = os.path.join(ROOT, "dist", "Mod98")
+DIST = os.path.join(ROOT, "dist")
+STAGE = os.path.join(DIST, "Mod98")
+
+# The published pack must contain exactly these 21 files. The startup hook and
+# BepInEx core come from the release zip, the plugin and its XML from the
+# Release build, the two game files from the install, and README.md from here.
+EXPECTED_FILES = {
+    # startup hook: the .dll is our fork, the .xml ships with BepInEx
+    "BepInEx.NET.CoreCLR.dll",
+    "BepInEx.NET.CoreCLR.xml",
+    # BepInEx core
+    "BepInEx/core/0Harmony.dll",
+    "BepInEx/core/BepInEx.Core.dll",
+    "BepInEx/core/BepInEx.Core.xml",
+    "BepInEx/core/BepInEx.NET.Common.dll",
+    "BepInEx/core/BepInEx.NET.Common.xml",
+    "BepInEx/core/BepInEx.Preloader.Core.dll",
+    "BepInEx/core/BepInEx.Preloader.Core.xml",
+    "BepInEx/core/Mono.Cecil.dll",
+    "BepInEx/core/Mono.Cecil.Mdb.dll",
+    "BepInEx/core/Mono.Cecil.Pdb.dll",
+    "BepInEx/core/Mono.Cecil.Rocks.dll",
+    "BepInEx/core/MonoMod.RuntimeDetour.dll",
+    "BepInEx/core/MonoMod.Utils.dll",
+    "BepInEx/core/SemanticVersioning.dll",
+    # Mod98 plugin and its XML documentation
+    "BepInEx/plugins/Mod98.dll",
+    "BepInEx/plugins/Mod98.xml",
+    # game files replaced by the pack
+    "Desktop Survivors 98.deps.json",
+    "Desktop Survivors 98.runtimeconfig.json",
+    "README.md",
+}
 
 
 def fail(message):
@@ -52,6 +89,32 @@ def require_startup_hook(game):
              "the pack would install but never load the hook")
 
 
+def verify(path):
+    """Rejects a pack whose contents differ from the 21 expected release files."""
+    with zipfile.ZipFile(path) as archive:
+        names = archive.namelist()
+        corrupt = archive.testzip()
+
+    if corrupt is not None:
+        fail(f"{path}: corrupt archive at {corrupt}")
+
+    counts = collections.Counter(names)
+    duplicates = sorted(name for name, count in counts.items() if count > 1)
+    extra = sorted(set(names) - EXPECTED_FILES)
+    missing = sorted(EXPECTED_FILES - set(names))
+
+    problems = [f"unexpected entry: {name}" for name in extra]
+    problems += [f"missing entry: {name}" for name in missing]
+    problems += [f"duplicate entry: {name}" for name in duplicates]
+    if len(names) != len(EXPECTED_FILES):
+        problems.append(f"expected {len(EXPECTED_FILES)} files, found {len(names)}")
+
+    if problems:
+        fail("Mod98 archive rejected:\n  " + "\n  ".join(problems))
+
+    return names
+
+
 def main():
     if not os.path.isdir(GAME):
         fail(f"game folder not found: {GAME}")
@@ -73,7 +136,9 @@ def main():
         os.makedirs(os.path.dirname(BEPINEX_ZIP), exist_ok=True)
         urllib.request.urlretrieve(BEPINEX_URL, BEPINEX_ZIP)
 
-    shutil.rmtree(os.path.join(ROOT, "dist"), ignore_errors=True)
+    # build-packs.py writes into the same dist/ directory, so this script
+    # recreates it; run build-packs.py afterwards (see README).
+    shutil.rmtree(DIST, ignore_errors=True)
     os.makedirs(os.path.join(STAGE, "BepInEx"))
 
     with zipfile.ZipFile(BEPINEX_ZIP) as archive:
@@ -102,14 +167,28 @@ def main():
         if os.path.exists(path):
             os.remove(path)
 
-    out = os.path.join(ROOT, "dist", f"Mod98-{version()}.zip")
-    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as archive:
-        for dirpath, _, files in os.walk(STAGE):
-            for name in files:
-                path = os.path.join(dirpath, name)
-                archive.write(path, os.path.relpath(path, STAGE))
+    out = os.path.join(DIST, f"Mod98-{version()}.zip")
+    temp = out + ".tmp"
+    os.makedirs(DIST, exist_ok=True)
+
+    try:
+        with zipfile.ZipFile(temp, "w", zipfile.ZIP_DEFLATED) as archive:
+            for dirpath, dirnames, files in os.walk(STAGE):
+                dirnames.sort()
+                for name in sorted(files):
+                    path = os.path.join(dirpath, name)
+                    archive.write(path, os.path.relpath(path, STAGE))
+        names = verify(temp)
+    except BaseException:
+        if os.path.exists(temp):
+            os.chmod(temp, 0o666)
+            os.remove(temp)
+        raise
+
+    os.replace(temp, out)
 
     print(f"built: {out}")
+    print(f"verified: {len(names)} files, {os.path.getsize(out)} bytes")
 
 
 if __name__ == "__main__":

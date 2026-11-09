@@ -11,8 +11,10 @@ namespace Mod98;
 [HarmonyPatch]
 internal static class CursorPatch
 {
-    private static readonly AccessTools.FieldRef<RunSetupMenu, Dictionary<CursorManager.CursorType, CursorSelectionButton>> buttons =
-        AccessTools.FieldRefAccess<RunSetupMenu, Dictionary<CursorManager.CursorType, CursorSelectionButton>>("cursorSelectionButtons");
+    // Resolved on first use, not in a static initializer: a renamed game field would otherwise turn into a
+    // TypeInitializationException while Harmony applies the patches, which breaks every patch in the assembly.
+    private static AccessTools.FieldRef<RunSetupMenu, Dictionary<CursorManager.CursorType, CursorSelectionButton>>? buttons;
+    private static bool buttonsUnavailable;
 
     [HarmonyPatch(typeof(CursorData), nameof(CursorData.Available))]
     [HarmonyPrefix]
@@ -70,7 +72,13 @@ internal static class CursorPatch
         try
         {
             CursorRegistry.Apply(CursorManager.Instance);
-            Dictionary<CursorManager.CursorType, CursorSelectionButton> entries = buttons(__instance);
+
+            AccessTools.FieldRef<RunSetupMenu, Dictionary<CursorManager.CursorType, CursorSelectionButton>>? getButtons =
+                GetButtons();
+            if (getButtons is null)
+                return;
+
+            Dictionary<CursorManager.CursorType, CursorSelectionButton> entries = getButtons(__instance);
             if (entries is null)
                 return;
 
@@ -95,5 +103,41 @@ internal static class CursorPatch
         {
             Mod98Plugin.LogError($"cursor menu failed: {e.Message}");
         }
+    }
+
+    /// <summary>Resolves <c>RunSetupMenu.cursorSelectionButtons</c> once; a missing field disables the menu entries only.</summary>
+    private static AccessTools.FieldRef<RunSetupMenu, Dictionary<CursorManager.CursorType, CursorSelectionButton>>? GetButtons()
+    {
+        if (buttons is not null)
+            return buttons;
+
+        if (buttonsUnavailable)
+            return null;
+
+        try
+        {
+            buttons = AccessTools.FieldRefAccess<RunSetupMenu, Dictionary<CursorManager.CursorType, CursorSelectionButton>>(
+                "cursorSelectionButtons");
+        }
+        catch (Exception e)
+        {
+            DisableButtons(e.Message);
+            return null;
+        }
+
+        if (buttons is null)
+        {
+            DisableButtons("FieldRefAccess returned null");
+            return null;
+        }
+
+        return buttons;
+    }
+
+    private static void DisableButtons(string reason)
+    {
+        buttonsUnavailable = true;
+        Mod98Plugin.LogError(
+            $"cursor buttons: RunSetupMenu.cursorSelectionButtons is unavailable; cursor buttons are disabled ({reason})");
     }
 }
