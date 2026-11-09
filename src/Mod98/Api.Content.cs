@@ -16,11 +16,59 @@ public static partial class Api
 {
     /// <summary>Adds a <see cref="Weapon"/> type to the random weapon pool and to the shared item list.</summary>
     /// <returns>false if the type is null, is not a <see cref="Weapon"/>, or is already registered.</returns>
-    public static bool RegisterWeapon(Type weaponType) =>
-        RegisterContent(nameof(RegisterWeapon), "weapon", weaponType, typeof(Weapon), State.RegisterWeapon);
+    /// <remarks>A <see cref="ModWeapon"/> additionally gets an automatic item id and a weapon icon.</remarks>
+    public static bool RegisterWeapon(Type weaponType)
+    {
+        if (weaponType is not null && typeof(ModWeapon).IsAssignableFrom(weaponType))
+            return RegisterModWeapon(weaponType);
 
-    /// <summary>Generic form of <see cref="RegisterWeapon(Type)"/>; <typeparamref name="T"/> must be creatable by the game.</summary>
+        return RegisterContent(nameof(RegisterWeapon), "weapon", weaponType, typeof(Weapon), State.RegisterWeapon);
+    }
+
+    /// <summary>
+    /// Generic form of <see cref="RegisterWeapon(Type)"/>; <typeparamref name="T"/> must be creatable by the game.
+    /// A <see cref="ModWeapon"/> needs no <c>ItemID</c>, icon or reserved id: the type is instantiated once to read
+    /// <see cref="ModWeapon.Texture"/>, its 36x36 icon is appended to the weapon atlas, and the item id is derived
+    /// from the assembly and type name.
+    /// </summary>
     public static bool RegisterWeapon<T>() where T : Weapon, new() => RegisterWeapon(typeof(T));
+
+    /// <summary>Registers a <see cref="ModWeapon"/>: icon and automatic id first, then the normal weapon registration.</summary>
+    private static bool RegisterModWeapon(Type type)
+    {
+        try
+        {
+            if (State.IsWeaponRegistered(type) || ModWeaponRegistry.IsRegistered(type))
+            {
+                LogError($"{nameof(RegisterWeapon)}: weapon '{type.FullName}' is already registered");
+                return false;
+            }
+
+            if (type.IsAbstract || type.GetConstructor(Type.EmptyTypes) is null)
+            {
+                LogError($"{nameof(RegisterWeapon)}: '{type.FullName}' needs a public parameterless constructor");
+                return false;
+            }
+
+            if (Activator.CreateInstance(type) is not ModWeapon weapon)
+            {
+                LogError($"{nameof(RegisterWeapon)}: '{type.FullName}' could not be created as a {nameof(ModWeapon)}");
+                return false;
+            }
+
+            // The icon comes first: without it the item would exist in the pool with an invalid SpriteIndex.
+            if (!ModWeaponRegistry.Register(type, type.Assembly, weapon.Texture, weapon.LoreTitle, weapon.Lore))
+                return false;
+
+            // The existing path adds the type to the pool and tracks its ItemID, which now reads the registry.
+            return RegisterContent(nameof(RegisterWeapon), "weapon", type, typeof(Weapon), State.RegisterWeapon);
+        }
+        catch (Exception e)
+        {
+            LogError($"{nameof(RegisterWeapon)}: mod weapon '{type.FullName}' failed: {e}");
+            return false;
+        }
+    }
 
     /// <summary>Adds a <see cref="PassiveItem"/> type to the random passive pool and to the shared item list.</summary>
     /// <returns>false if the type is null, is not a <see cref="PassiveItem"/>, or is already registered.</returns>

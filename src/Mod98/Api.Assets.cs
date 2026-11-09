@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.IO;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -112,9 +113,65 @@ public static partial class Api
         }
     }
 
-    /// <summary>Typed form of <see cref="RegisterSound(string, SoundEffect)"/>.</summary>
-    /// <returns>True when the override is registered; false for a null sound or an internal error.</returns>
-    public static bool RegisterSound(SoundID id, SoundEffect sound) => RegisterSound(id.ToString(), sound);
+    /// <summary>
+    /// Typed form of <see cref="RegisterSound(string, SoundEffect)"/>.
+    /// Also accepts an id returned by <see cref="ReserveSoundId"/>, which is stored under its numeric string
+    /// so <see cref="SoundPatch"/> resolves it like a vanilla sound.
+    /// </summary>
+    /// <returns>True when the override is registered; false for an unreserved custom id, a null sound or an internal error.</returns>
+    public static bool RegisterSound(SoundID id, SoundEffect sound)
+    {
+        try
+        {
+            if (sound is null)
+            {
+                LogError($"{nameof(RegisterSound)}('{id}'): sound is null");
+                return false;
+            }
+
+            if (Enum.IsDefined(id))
+                return RegisterSound(id.ToString(), sound);
+
+            if (!State.IsReservedSoundId(id))
+            {
+                LogError($"{nameof(RegisterSound)}('{id}'): not a {nameof(SoundID)} name and no custom id was reserved");
+                return false;
+            }
+
+            // SoundPatch looks the override up by id.ToString(); for a custom id that is its decimal number.
+            string key = ((int)id).ToString(CultureInfo.InvariantCulture);
+
+            if (State.RegisterSound(key, sound))
+                LogWarning($"sound '{key}' already overridden by another mod; last writer wins");
+
+            return true;
+        }
+        catch (Exception e)
+        {
+            LogError($"{nameof(RegisterSound)}('{id}') failed: {e}");
+            return false;
+        }
+    }
+
+    /// <summary>Reserves a custom <see cref="SoundID"/> at or above 10000 for a mod sound.</summary>
+    /// <returns>
+    /// The id to pass to <see cref="RegisterSound(SoundID, SoundEffect)"/>;
+    /// <c>(SoundID)(-1)</c> when the custom range is exhausted.
+    /// </returns>
+    public static SoundID ReserveSoundId()
+    {
+        try
+        {
+            SoundID id = State.ReserveSoundId();
+            LogInfo($"custom sound id {(int)id} reserved");
+            return id;
+        }
+        catch (Exception e)
+        {
+            LogError($"{nameof(ReserveSoundId)} failed: {e.Message}");
+            return (SoundID)(-1);
+        }
+    }
 
     /// <summary>The sound registered by a mod for <paramref name="assetName"/>.</summary>
     public static bool TryGetSound(string assetName, [NotNullWhen(true)] out SoundEffect? sound)
