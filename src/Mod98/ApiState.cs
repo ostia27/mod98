@@ -5,6 +5,7 @@ using System.Linq;
 using DesktopSurvivor.Managers;
 using DesktopSurvivors.Behaviors.Pickup;
 using DesktopSurvivors.Behaviors.Weapons;
+using DesktopSurvivors.Core;
 using DesktopSurvivors.DesktopSurvivors.Pools;
 using DesktopSurvivors.Items.Passives;
 using DesktopSurvivors.Pools;
@@ -19,6 +20,9 @@ internal sealed class ApiState
 {
     internal const int FirstReservedItemId = 9000;
 
+    /// <summary>Custom sound ids start here, above every vanilla <see cref="SoundID"/>.</summary>
+    internal const int FirstReservedSoundId = 10000;
+
     internal static ApiState Instance { get; } = new ApiState();
 
     private readonly Dictionary<string, Texture2D> sprites = new(StringComparer.OrdinalIgnoreCase);
@@ -31,6 +35,9 @@ internal sealed class ApiState
     private readonly Dictionary<int, string> reservedItemIds = new();
     private readonly Dictionary<Type, ItemIDs> itemIds = new();
     private int nextItemId = FirstReservedItemId;
+
+    private readonly HashSet<int> reservedSoundIds = new();
+    private int nextSoundId = FirstReservedSoundId;
 
     /// <summary>True when a registered item could not be constructed, so its ItemID is unknown.</summary>
     internal bool HasUnresolvedItemIds { get; private set; }
@@ -112,6 +119,38 @@ internal sealed class ApiState
         reservedItemIds[id] = modId;
         return id;
     }
+
+    /// <summary>
+    /// Returns the first free custom sound id at or above <see cref="FirstReservedSoundId"/>.
+    /// Vanilla values and ids handed out earlier are skipped.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">No custom sound id is left.</exception>
+    internal SoundID ReserveSoundId()
+    {
+        while (nextSoundId < int.MaxValue)
+        {
+            int raw = nextSoundId++;
+            if (Enum.IsDefined((SoundID)raw))
+                continue;
+
+            if (!reservedSoundIds.Add(raw))
+                continue;
+
+            return (SoundID)raw;
+        }
+
+        throw new InvalidOperationException("no free custom sound id left");
+    }
+
+    /// <summary>True if <see cref="ReserveSoundId"/> handed out this id and it was not used before.</summary>
+    internal bool IsReservedSoundId(SoundID id) => reservedSoundIds.Contains((int)id);
+
+    /// <summary>True if an item id was reserved by a mod or is claimed by a registered item.</summary>
+    internal bool IsItemIdTaken(int rawId) =>
+        reservedItemIds.ContainsKey(rawId) || IsClaimedByRegisteredItem(rawId);
+
+    /// <summary>True if the type already went through the normal weapon registration path.</summary>
+    internal bool IsWeaponRegistered(Type type) => weaponTypes.Contains(type);
 
     private bool IsClaimedByRegisteredItem(int rawId)
     {
