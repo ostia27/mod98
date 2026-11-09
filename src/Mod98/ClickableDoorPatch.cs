@@ -21,7 +21,6 @@ internal static class ClickableDoorPatch
         }
         catch (Exception)
         {
-            // The vanilla switch handles the untouched id.
         }
     }
 }

@@ -58,7 +58,7 @@ internal sealed class ManagedEvent<T> where T : Delegate
         }
     }
 
-    /// <summary>Argument-carrying overload; the payload is passed by value to keep the raise allocation-free.</summary>
+    /// <summary>Argument-carrying overload; the static lambda needs no closure for the payload.</summary>
     internal void Raise<TArg>(TArg arg, Action<T, TArg> invoke)
     {
         if (!HasHandlers)
@@ -107,8 +107,8 @@ internal sealed class ManagedEvent<T> where T : Delegate
 
 /// <summary>Game events re-published to mods.</summary>
 /// <remarks>
-/// Handlers run synchronously on the game thread, one try/catch each, so a throwing mod cannot break the game
-/// or the other handlers.
+/// Handlers run synchronously on the game thread, each in its own try/catch, so one failing handler does not
+/// affect the game or the others.
 /// </remarks>
 public sealed class Events
 {
@@ -122,6 +122,11 @@ public sealed class Events
     private readonly ManagedEvent<Action> gameReady = new(nameof(GameReady));
 
     private bool hooked;
+
+    private int lastKillCount;
+
+    /// <summary>True after the first frame raised <see cref="GameReady"/>; late subscribers can check it.</summary>
+    public bool IsGameReady { get; private set; }
 
     /// <summary>Raised when an enemy dies.</summary>
     public event Action? EnemyKilled
@@ -179,7 +184,34 @@ public sealed class Events
         remove { if (value is not null) gameReady.Remove(value); }
     }
 
-    internal void OnGameEnemyKilled() => enemyKilled.Raise(static handler => handler());
+    /// <summary>
+    /// The game raises <c>EventManager.OnEnemyKilled</c> both when a kill increments the counter and when
+    /// <c>GameManager.ResetKills</c> clears it, so the kill count tells a real death from a reset.
+    /// </summary>
+    internal void OnGameEnemyKilled()
+    {
+        int count;
+
+        try
+        {
+            count = GameManager.GetKillCount();
+        }
+        catch (Exception e)
+        {
+            Mod98Plugin.LogError($"event {nameof(EnemyKilled)}: cannot read the kill count: {e.Message}");
+            enemyKilled.Raise(static handler => handler());
+            return;
+        }
+
+        if (count <= lastKillCount)
+        {
+            lastKillCount = count; // a reset, or a duplicate raise
+            return;
+        }
+
+        lastKillCount = count;
+        enemyKilled.Raise(static handler => handler());
+    }
 
     internal void OnGameWeaponAcquired(Weapon weapon) =>
         weaponAcquired.Raise(weapon, static (handler, acquired) => handler(acquired));
@@ -195,7 +227,11 @@ public sealed class Events
 
     internal void RaiseFrameUpdate() => frameUpdate.Raise(static handler => handler());
 
-    internal void RaiseGameReady() => gameReady.Raise(static handler => handler());
+    internal void RaiseGameReady()
+    {
+        IsGameReady = true;
+        gameReady.Raise(static handler => handler());
+    }
 
     /// <summary>Subscribes this facade to <see cref="EventManager"/> once per process.</summary>
     internal void HookGame()

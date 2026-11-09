@@ -24,7 +24,7 @@ public sealed class ZoneDefinition
     /// <summary>Enemies that spawn in the zone: vanilla values or ids registered with <see cref="Api.RegisterEnemy"/>; at least one valid value is required.</summary>
     public List<EnemyTypes> EnemyTypes { get; set; } = new();
 
-    /// <summary>Vanilla track played in the zone; the game cannot load music files added by mods.</summary>
+    /// <summary>Vanilla track played in the zone; Mod98 does not expose custom OGG files.</summary>
     public MusicPlayer.MusicID Music { get; set; }
 
     /// <summary>Vanilla dungeon whose walls, doors, furniture and wallpaper the zone reuses.</summary>

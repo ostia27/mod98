@@ -7,6 +7,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>Mod98</AssemblyName>
     <RootNamespace>Mod98</RootNamespace>
+    <!-- Keep in sync with Api.Version; it feeds FileVersion and InformationalVersion. -->
+    <Version>0.9.0</Version>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <DebugType>embedded</DebugType>
     <WarningsAsErrors>CS8600;CS8602;CS8603;CS8618</WarningsAsErrors>

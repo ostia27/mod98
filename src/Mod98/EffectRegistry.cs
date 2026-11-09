@@ -107,6 +107,12 @@ internal static class EffectRegistry
             return false;
         }
 
+        if (effectType.GetConstructor(Type.EmptyTypes) is null)
+        {
+            error = $"'{effectType.FullName}' needs a public parameterless constructor";
+            return false;
+        }
+
         if (registeredChanceEffects.Contains(effectType))
         {
             error = $"'{effectType.FullName}' is already registered";

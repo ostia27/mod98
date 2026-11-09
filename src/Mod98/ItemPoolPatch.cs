@@ -22,7 +22,6 @@ internal static class ItemPoolPatch
         }
         catch (Exception)
         {
-            // A mod must not break the game.
         }
     }
 }

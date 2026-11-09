@@ -1,8 +1,9 @@
 # Mod98
 
-Modding API for *Desktop Survivors 98*: a BepInEx 6 plugin, GUID `mod98`, that serves `Mod98.Api`.
+Modding API for *Desktop Survivors 98*. It is a BepInEx 6 plugin with GUID `mod98` and exposes `Mod98.Api`
+to mods.
 
-Repositories: **mod98** (this one), [`bepinex-ds98`](../bepinex-ds98) (pinned BepInEx fork),
+Repositories: mod98 (this one), [`bepinex-ds98`](../bepinex-ds98) (pinned BepInEx fork),
 [`mod98-testmod`](../mod98-testmod) (example mod), [`mod98-docs`](../mod98-docs) (documentation site).
 
 ## Install
@@ -11,7 +12,7 @@ Close the game, extract the pack into the game folder next to `DS98.exe`, start 
 replaces `Desktop Survivors 98.deps.json` and `Desktop Survivors 98.runtimeconfig.json`; accept both. The
 `STARTUP_HOOKS` line in the replaced `runtimeconfig.json` loads `BepInEx.NET.CoreCLR.dll`.
 
-`BepInEx/LogOutput.log` must contain `BepInEx 6.0.0-be.697` and `Loading [Mod98 0.8.0]`.
+`BepInEx/LogOutput.log` must contain `BepInEx 6.0.0-be.697` and `Loading [Mod98 0.9.0]`.
 
 Mods go to `BepInEx/plugins/`: a `.dll`, optionally with a folder of assets next to it.
 
@@ -19,7 +20,7 @@ Mods go to `BepInEx/plugins/`: a `.dll`, optionally with a folder of assets next
 
 ```bash
 dotnet build src/Mod98/Mod98.csproj -c Release
-python pack/build.py                       # dist/Mod98-0.8.0.zip
+python pack/build.py                       # dist/Mod98-0.9.0.zip
 ```
 
 `GameDir` defaults to `C:\Program Files (x86)\Steam\steamapps\common\Desktop Survivors 98`; override it with
@@ -27,8 +28,10 @@ python pack/build.py                       # dist/Mod98-0.8.0.zip
 
 `pack/build.py` copies the game's `deps.json` and `runtimeconfig.json` into the pack unchanged, so the game's
 `runtimeconfig.json` must already carry `"STARTUP_HOOKS": "BepInEx.NET.CoreCLR"`; without that line the pack
-installs and never loads the hook. The hook itself comes from `MOD98_HOOK`, else from `../bepinex-ds98` when that
-build exists, else from `MOD98_HOOK_URL`. The BepInEx release is downloaded into `third_party/` when it is
+installs and never loads the hook. The script fails instead of producing such a pack.
+
+Set `MOD98_HOOK` to use a specific hook build. Without it the script takes `../bepinex-ds98` when that build
+exists, otherwise downloads `MOD98_HOOK_URL`. The BepInEx release is downloaded into `third_party/` when it is
 missing, and the zip lands in `dist/` named after `Api.Version`.
 
 ## Build a mod
@@ -56,7 +59,7 @@ public sealed class MyPlugin : BasePlugin
 {
     public override void Load()
     {
-        Api.RegisterWeapon(typeof(MyWeapon));    // false if not a Weapon or already registered
+        Api.RegisterWeapon<MyWeapon>();    // false if already registered
         Api.Events.EnemyKilled += () => Log.LogInfo("kill");
     }
 }
@@ -70,9 +73,9 @@ IDE shows on hover.
 
 Registration runs in `Load()`; a few calls have tighter rules:
 
-- Icons and enemy sprites are copied into an atlas the first time the game loads it. After that
-  `RegisterWeaponIcon` and `RegisterPassiveIcon` return `-1`; after that an enemy with `Pixels` is rejected
-  and `RegisterEnemy` returns `false`.
+- Icons and enemy sprites are copied into the atlas when the game first loads it. Once it is built,
+  `RegisterWeaponIcon` and `RegisterPassiveIcon` return `-1`, and `RegisterEnemy` rejects an enemy that has
+  `Pixels`.
 - `RegisterRoom` and `RegisterWave` resolve `ZoneId` when they run, so the zone has to be registered first. An
   enemy id listed in `ZoneDefinition.EnemyTypes` has to be registered before the zone, otherwise the id is
   dropped.
@@ -84,9 +87,16 @@ Registration runs in `Load()`; a few calls have tighter rules:
 public override int SpriteIndex => MyPlugin.WeaponIconSlot;
 ```
 
+Weapon icons are 36x36 and passive icons are 32x32; a different size is rejected with `-1`.
+
+A registered zone can use its own music. `Api.RegisterZoneMusic(zone, "assets/explore.ogg", "assets/combat.ogg")`
+takes OGG files next to the mod DLL; the combat file is optional. The game's fades, pause and volume still
+apply.
+
 `LoadTexture` needs the game's `GraphicsDevice`, which does not exist during `Load()`, so call it from
-`GameReady`. `LoadSound` needs no device: it reads a RIFF/WAVE file, so `Load()` works and OGG is not
-supported.
+`GameReady`. `LoadSound` needs no device: it reads a RIFF/WAVE file, so `Load()` works; OGG is not supported
+there. `GameReady` fires once, in the first updated frame; a handler subscribed later can check
+`Api.Events.IsGameReady` instead.
 
 Game state reads (`Player`, `Health`, `Currency`, `DataDirectory`) work at any time, though `Player` is null
 during `Load()`. `Heal` and `Damage` call the game methods once the player exists; `AddCurrency` has no such

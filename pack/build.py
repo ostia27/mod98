@@ -3,6 +3,7 @@
 
     python pack/build.py [game-path]
 """
+import json
 import os
 import re
 import shutil
@@ -37,11 +38,28 @@ def version():
     return match.group(1) if match else fail("cannot read Api.Version")
 
 
+def require_startup_hook(game):
+    path = os.path.join(game, "Desktop Survivors 98.runtimeconfig.json")
+    if not os.path.isfile(path):
+        fail(f"game runtimeconfig.json not found: {path}")
+
+    with open(path, encoding="utf-8") as file:
+        config = json.load(file)
+
+    hooks = config.get("runtimeOptions", {}).get("configProperties", {}).get("STARTUP_HOOKS", "")
+    if "BepInEx.NET.CoreCLR" not in hooks:
+        fail("game runtimeconfig.json has no STARTUP_HOOKS=BepInEx.NET.CoreCLR; "
+             "the pack would install but never load the hook")
+
+
 def main():
     if not os.path.isdir(GAME):
         fail(f"game folder not found: {GAME}")
     if not os.path.isfile(PLUGIN):
         fail("build the plugin first: dotnet build src/Mod98/Mod98.csproj -c Release")
+
+    require_startup_hook(GAME)
+
     hook = os.environ.get("MOD98_HOOK") or LOCAL_HOOK
     if not os.path.isfile(hook):
         if not HOOK_URL:

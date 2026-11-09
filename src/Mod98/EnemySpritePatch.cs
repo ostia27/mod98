@@ -5,6 +5,7 @@ using DesktopSurvivors.Behaviors.UI;
 using DesktopSurvivors.Core;
 using HarmonyLib;
 using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
 
 namespace Mod98;
 
@@ -28,6 +29,11 @@ internal static class EnemySpritePatch
                 ? SpriteID.Spr_Monsters_Outlined
                 : SpriteID.Spr_Monsters_Normal;
 
+            // Resolve the atlas first: the first call builds it and only then knows where mod cells start.
+            Texture2D? texture = ResourceManager.GetSprite(atlas);
+            if (texture is null)
+                return true;
+
             // No pixels registered: frame 0 of the vanilla atlas, as for the first vanilla enemy.
             int x = 0;
             int y = 0;
@@ -37,7 +43,7 @@ internal static class EnemySpritePatch
             int cell = IconAtlas.MonsterCell;
 
             sprite.ClearFrames();
-            sprite.Texture = ResourceManager.GetSprite(atlas);
+            sprite.Texture = texture;
 
             for (int frame = 0; frame < IconAtlas.MonsterFrames; frame++)
                 sprite.AddFrame(x + frame * cell, y, cell, cell, trim: false);

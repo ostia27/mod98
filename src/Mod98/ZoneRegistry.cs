@@ -108,6 +108,16 @@ internal static class ZoneRegistry
     internal static bool TryGetZoneId(string id, out ZoneManager.ZoneIDs zoneID) =>
         zoneIdsById.TryGetValue(id, out zoneID);
 
+    /// <summary>Resolves a registered zone id or a vanilla <c>ZoneIDs</c> name.</summary>
+    internal static bool TryResolve(string id, out ZoneManager.ZoneIDs zoneID)
+    {
+        if (TryGetZoneId(id, out zoneID))
+            return true;
+
+        return Enum.TryParse(id, ignoreCase: true, out zoneID)
+            && Enum.IsDefined(typeof(ZoneManager.ZoneIDs), zoneID);
+    }
+
     /// <summary>Zone whose art a mod zone reuses, or <paramref name="zoneID"/> itself for vanilla zones.</summary>
     internal static ZoneManager.ZoneIDs ArtZoneOf(ZoneManager.ZoneIDs zoneID) =>
         artZones.TryGetValue(zoneID, out ZoneManager.ZoneIDs artZone) ? artZone : zoneID;

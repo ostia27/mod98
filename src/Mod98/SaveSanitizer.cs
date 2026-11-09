@@ -17,7 +17,8 @@ namespace Mod98;
 /// <c>KeyNotFoundException</c> in <c>HardwareUpgradeManager.LoadUpgrades</c> or
 /// <c>DiscoveryItemManager.LoadDiscoveries</c>.
 ///
-/// Entries are dropped before the game reads them, and the file is backed up once.
+/// Entries are dropped before the game reads them. The first cleanup of a run writes
+/// <c>save.dat.modcleanup.bak</c> when it does not exist yet, plus a timestamped copy.
 /// </summary>
 [HarmonyPatch]
 internal static class SaveSanitizer
@@ -32,7 +33,7 @@ internal static class SaveSanitizer
         {
             SaveSystem.DiscoverySaveData? discoveries = SaveSystem.Current?.Discoveries;
             Dictionary<string, DiscoveryItem> known = DiscoveryItemManager.DiscoveryData;
-            if (discoveries?.itemDiscoveries is null || known is null)
+            if (discoveries?.itemDiscoveries is null || known is null || known.Count == 0)
                 return;
 
             int removed = discoveries.itemDiscoveries.RemoveAll(title => title is null || !known.ContainsKey(title));
@@ -89,9 +90,22 @@ internal static class SaveSanitizer
     }
 
     /// <summary>True for a vanilla enum value or for an item (weapon, passive, drop) registered by a mod.</summary>
-    private static bool IsKnownItem(string key) =>
-        Enum.TryParse(key, out ItemIDs id) &&
-        (Enum.IsDefined(typeof(ItemIDs), id) || ApiState.Instance.IsRegisteredItem(id));
+    private static bool IsKnownItem(string key)
+    {
+        if (!Enum.TryParse(key, out ItemIDs id))
+            return false;
+
+        if (Enum.IsDefined(typeof(ItemIDs), id))
+            return true;
+
+        ApiState state = ApiState.Instance;
+        if (state.IsRegisteredItem(id))
+            return true;
+
+        // A registered item whose constructor threw has an unknown id; keeping numeric keys is cheaper
+        // than dropping the progress of a mod that is still installed.
+        return state.HasUnresolvedItemIds;
+    }
 
     private static bool IsKnownHardware(string key) =>
         Enum.TryParse(key, out HardwareUpgradeManager.HardwareIDs id) && Enum.IsDefined(typeof(HardwareUpgradeManager.HardwareIDs), id);
@@ -107,12 +121,21 @@ internal static class SaveSanitizer
                 Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
                 "Desktop Survivors 98", "save.dat");
 
-            if (File.Exists(path))
-                File.Copy(path, path + ".modcleanup.bak", overwrite: true);
+            if (!File.Exists(path))
+                return;
+
+            // The first pre-cleanup copy is the reference; later removals must not overwrite it.
+            string original = path + ".modcleanup.bak";
+            if (!File.Exists(original))
+                File.Copy(path, original);
+
+            string stamped = $"{path}.modcleanup-{DateTime.Now:yyyyMMdd-HHmmss}.bak";
+            File.Copy(path, stamped, overwrite: true);
+            Mod98Plugin.LogInfo($"save: backup written to {Path.GetFileName(stamped)}");
         }
-        catch (Exception)
+        catch (Exception e)
         {
-            // The backup is a convenience, not a requirement.
+            Mod98Plugin.LogWarning($"save: backup failed: {e.Message}");
         }
     }
 }
