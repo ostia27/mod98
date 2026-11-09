@@ -20,8 +20,14 @@ Mods go to `BepInEx/plugins/`: a `.dll`, optionally with a folder of assets next
 
 ```bash
 dotnet build src/Mod98/Mod98.csproj -c Release
+dotnet build src/Mod98.Packs/Mod98.Packs.csproj -c Release
 python pack/build.py                       # dist/Mod98-0.10.0.zip
+python pack/build-packs.py                 # dist/Mod98.Packs-0.1.0.zip
 ```
+
+`pack/build.py` deletes and recreates `dist/`, so run `pack/build-packs.py` after it. The second script only
+adds the Packs archive and leaves the main zip alone; it needs `src/Mod98.Packs/bin/Release/net6.0/Mod98.Packs.dll`,
+which is why the Packs project is built first.
 
 `GameDir` defaults to `C:\Program Files (x86)\Steam\steamapps\common\Desktop Survivors 98`; override it with
 `-p:GameDir=...` or `DS98_GAME_DIR`. The game folder is also the first argument of `pack/build.py`.
@@ -32,7 +38,8 @@ installs and never loads the hook. The script fails instead of producing such a 
 
 Set `MOD98_HOOK` to use a specific hook build. Without it the script takes `../bepinex-ds98` when that build
 exists, otherwise downloads `MOD98_HOOK_URL`. The BepInEx release is downloaded into `third_party/` when it is
-missing, and the zip lands in `dist/` named after `Api.Version`.
+missing, and the main zip lands in `dist/` named after `Api.Version`. `pack/build-packs.py` names its archive
+after the `<Version>` in `src/Mod98.Packs/Mod98.Packs.csproj`.
 
 ## Build a mod
 
@@ -79,7 +86,8 @@ Registration runs in `Load()`; a few calls have tighter rules:
 - `RegisterRoom` and `RegisterWave` resolve `ZoneId` when they run, so the zone has to be registered first. An
   enemy id listed in `ZoneDefinition.EnemyTypes` has to be registered before the zone, otherwise the id is
   dropped.
-- `RegisterSprite` and `RegisterSound` apply to assets loaded after the call.
+- `RegisterSprite` and `RegisterSound` check the name against `SpriteID` / `SoundID`, return `false` on a typo
+  or a null asset, and apply to assets loaded after the call.
 
 `RegisterWeaponIcon` and `RegisterPassiveIcon` return a cell index. Return it from `SpriteIndex`:
 
@@ -87,19 +95,22 @@ Registration runs in `Load()`; a few calls have tighter rules:
 public override int SpriteIndex => MyPlugin.WeaponIconSlot;
 ```
 
-Weapon icons are 36x36 and passive icons are 32x32; a different size is rejected with `-1`.
+`RegisterWeaponIcon` and `RegisterPassiveIcon` accept `pixels` alone for a 36x36 or 32x32 icon, or
+`pixels, width, height`; any size other than the cell is rejected with `-1`.
 
 A registered zone can use its own music. `Api.RegisterZoneMusic(zone, "assets/explore.ogg", "assets/combat.ogg")`
 takes OGG files next to the mod DLL; the combat file is optional. The game's fades, pause and volume still
 apply.
 
-`Api.RegisterCursor(new CursorDefinition { ... })` adds a cursor to the run setup menu. The icon is 32x32, the
-starting weapon must be vanilla, and `Stats` null copies the Classic stats. See the docs for the full list.
+`Api.RegisterCursor(new CursorDefinition { ... })` adds a cursor to the run setup menu. The icon is 32x32,
+`Stats` is required (a null `Stats` is rejected), and `StartingWeapon` must be a vanilla `ItemIDs` value; it
+defaults to `CDLauncher`. At most three mod cursors can be registered. See the docs for the full list.
 
-`LoadTexture` needs the game's `GraphicsDevice`, which does not exist during `Load()`, so call it from
-`GameReady`. `LoadSound` needs no device: it reads a RIFF/WAVE file, so `Load()` works; OGG is not supported
-there. `GameReady` fires once, in the first updated frame; a handler subscribed later can check
-`Api.Events.IsGameReady` instead.
+`LoadTexture` needs the game's `GraphicsDevice`, which does not exist during `Load()`, so call it through
+`Api.WhenGameReady(callback)` or from a `GameReady` handler. `WhenGameReady` runs the callback immediately when
+the event has already fired and otherwise subscribes once; it logs an exception instead of throwing. `LoadSound`
+needs no device: it reads a RIFF/WAVE file, so `Load()` works; OGG is not supported there. `GameReady` fires
+once, in the first updated frame; a handler subscribed later can check `Api.Events.IsGameReady` instead.
 
 Game state reads (`Player`, `Health`, `Currency`, `DataDirectory`) work at any time, though `Player` is null
 during `Load()`. `Heal` and `Damage` call the game methods once the player exists; `AddCurrency` has no such

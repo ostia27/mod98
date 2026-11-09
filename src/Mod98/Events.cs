@@ -125,6 +125,10 @@ public sealed class Events
 
     private int lastKillCount;
 
+    /// <summary>Set once the null payload raised by <c>GameManager.Reset</c> has been reported for that event.</summary>
+    private bool reportedNullWeapon;
+    private bool reportedNullPassive;
+
     /// <summary>True after the first frame raised <see cref="GameReady"/>; late subscribers can check it.</summary>
     public bool IsGameReady { get; private set; }
 
@@ -213,11 +217,39 @@ public sealed class Events
         enemyKilled.Raise(static handler => handler());
     }
 
-    internal void OnGameWeaponAcquired(Weapon weapon) =>
-        weaponAcquired.Raise(weapon, static (handler, acquired) => handler(acquired));
+    /// <summary>GameManager.Reset raises the game event with a null weapon; that is not an acquisition.</summary>
+    internal void OnGameWeaponAcquired(Weapon weapon)
+    {
+        if (weapon is null)
+        {
+            ReportNullPayload(ref reportedNullWeapon, nameof(WeaponAcquired));
+            return;
+        }
 
-    internal void OnGamePassiveAcquired(PassiveItem passive, int passiveIndex) =>
+        weaponAcquired.Raise(weapon, static (handler, acquired) => handler(acquired));
+    }
+
+    /// <summary>GameManager.Reset raises the game event with a null passive; that is not an acquisition.</summary>
+    internal void OnGamePassiveAcquired(PassiveItem passive, int passiveIndex)
+    {
+        if (passive is null)
+        {
+            ReportNullPayload(ref reportedNullPassive, nameof(PassiveAcquired));
+            return;
+        }
+
         passiveAcquired.Raise((passive, passiveIndex), static (handler, args) => handler(args.passive, args.passiveIndex));
+    }
+
+    /// <summary>Logs the first null payload only: Reset runs on every new game, so per-call logging would spam.</summary>
+    private static void ReportNullPayload(ref bool reported, string eventName)
+    {
+        if (reported)
+            return;
+
+        reported = true;
+        Mod98Plugin.LogInfo($"event {eventName}: ignored the null payload raised by GameManager.Reset (logged once)");
+    }
 
     internal void OnGameLeveledUp() => leveledUp.Raise(static handler => handler());
 

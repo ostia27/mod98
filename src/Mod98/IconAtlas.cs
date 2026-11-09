@@ -52,6 +52,10 @@ internal static class IconAtlas
         public List<SpriteImage> Icons = new();
         public List<SpriteImage> Enemies = new();
         public bool Built;
+
+        /// <summary>Set after a failed or impossible build so a per-frame sprite lookup cannot retry it forever.</summary>
+        public bool Failed;
+
         public int EnemyRowStart = -1;
     }
 
@@ -132,7 +136,7 @@ internal static class IconAtlas
     {
         if (result is null || !Atlases.TryGetValue(id, out AtlasState? layout))
             return;
-        if (layout.Built || (layout.Icons.Count == 0 && layout.Enemies.Count == 0))
+        if (layout.Built || layout.Failed || (layout.Icons.Count == 0 && layout.Enemies.Count == 0))
             return;
 
         var sw = Stopwatch.StartNew();
@@ -156,42 +160,71 @@ internal static class IconAtlas
         int width = cols * layout.Cell;
         int height = rows * layout.Cell;
 
-        var vanilla = new Color[result.Width * result.Height];
-        result.GetData(vanilla);
-
-        var pixels = new Color[width * height];
-
-        for (int y = 0; y < result.Height; y++)
-            Array.Copy(vanilla, y * result.Width, pixels, y * width, result.Width);
-
-        // Icons are repeated on every row: the weapon atlas animates the evolved icon down the rows.
-        for (int i = 0; i < layout.Icons.Count; i++)
+        int maxSize = MaxTextureSize(device);
+        if (width > maxSize || height > maxSize)
         {
-            SpriteImage icon = layout.Icons[i];
-            int x0 = (layout.BaseSlot + i) * layout.Cell;
-
-            for (int row = 0; row < rows; row++)
-                Blit(pixels, width, icon, x0, row * layout.Cell, layout.Cell, layout.Cell);
+            layout.Failed = true;
+            Mod98Plugin.LogError(
+                $"atlas {id}: {width}x{height} exceeds the {maxSize}x{maxSize} texture limit; mod cells are skipped");
+            return;
         }
 
-        layout.EnemyRowStart = vanillaRows;
+        Texture2D? extended = null;
 
-        for (int i = 0; i < layout.Enemies.Count; i++)
+        try
         {
-            SpriteImage enemy = layout.Enemies[i];
-            int x0 = i % EnemiesPerRow * MonsterFrames * layout.Cell;
-            int y0 = (vanillaRows + i / EnemiesPerRow) * layout.Cell;
+            var vanilla = new Color[result.Width * result.Height];
+            result.GetData(vanilla);
 
-            for (int frame = 0; frame < MonsterFrames; frame++)
+            var pixels = new Color[width * height];
+
+            for (int y = 0; y < result.Height; y++)
+                Array.Copy(vanilla, y * result.Width, pixels, y * width, result.Width);
+
+            // Icons are repeated on every row: the weapon atlas animates the evolved icon down the rows.
+            for (int i = 0; i < layout.Icons.Count; i++)
             {
-                int srcX = enemy.Width >= layout.Cell * MonsterFrames ? frame * layout.Cell : 0;
-                Blit(pixels, width, enemy, srcX, 0, x0 + frame * layout.Cell, y0, layout.Cell, layout.Cell);
+                SpriteImage icon = layout.Icons[i];
+                int x0 = (layout.BaseSlot + i) * layout.Cell;
+
+                for (int row = 0; row < rows; row++)
+                    Blit(pixels, width, icon, x0, row * layout.Cell, layout.Cell, layout.Cell);
             }
+
+            for (int i = 0; i < layout.Enemies.Count; i++)
+            {
+                SpriteImage enemy = layout.Enemies[i];
+                int x0 = i % EnemiesPerRow * MonsterFrames * layout.Cell;
+                int y0 = (vanillaRows + i / EnemiesPerRow) * layout.Cell;
+
+                for (int frame = 0; frame < MonsterFrames; frame++)
+                {
+                    int srcX = enemy.Width >= layout.Cell * MonsterFrames ? frame * layout.Cell : 0;
+                    Blit(pixels, width, enemy, srcX, 0, x0 + frame * layout.Cell, y0, layout.Cell, layout.Cell);
+                }
+            }
+
+            extended = new Texture2D(device, width, height);
+            extended.SetData(pixels);
+        }
+        catch (Exception e)
+        {
+            extended?.Dispose();
+            layout.Failed = true;
+            Mod98Plugin.LogError($"atlas {id}: building {width}x{height} failed, mod cells are skipped: {e.Message}");
+            return;
         }
 
-        var extended = new Texture2D(device, width, height);
-        extended.SetData(pixels);
+        // Published only after SetData succeeded: Built also stops every later attempt, and the enemy row
+        // offset below is only true once the extension really happened.
+        if (extended is null)
+        {
+            layout.Failed = true;
+            return;
+        }
+
         layout.Built = true;
+        layout.EnemyRowStart = vanillaRows;
 
         try
         {
@@ -210,6 +243,13 @@ internal static class IconAtlas
 
         result = extended;
     }
+
+    /// <summary>
+    /// Largest texture edge the device accepts. MonoGame 3.8.1 exposes no such property on GraphicsDevice, so
+    /// this uses the profile guarantees; a texture the driver still rejects is caught by the build above.
+    /// </summary>
+    private static int MaxTextureSize(GraphicsDevice device) =>
+        device.GraphicsProfile == GraphicsProfile.HiDef ? 4096 : 2048;
 
     private static void Blit(Color[] target, int targetWidth, SpriteImage image, int x0, int y0, int maxWidth, int maxHeight) =>
         Blit(target, targetWidth, image, 0, 0, x0, y0, maxWidth, maxHeight);

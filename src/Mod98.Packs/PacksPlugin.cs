@@ -3,10 +3,12 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using BepInEx;
 using BepInEx.Logging;
 using BepInEx.NET.Common;
 using DesktopSurvivors.Behaviors.Player;
+using DesktopSurvivors.Core;
 using DesktopSurvivors98.Shared.Items;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Audio;
@@ -15,7 +17,7 @@ using Mod98;
 namespace Mod98.Packs;
 
 [BepInPlugin(Guid, "Mod98 Packs", "0.1.0")]
-[BepInDependency("mod98", "0.10.0")]
+[BepInDependency("mod98", "~" + Api.Version)]
 public sealed class PacksPlugin : BasePlugin
 {
     public const string Guid = "mod98.packs";
@@ -29,6 +31,8 @@ public sealed class PacksPlugin : BasePlugin
 
 internal static class PacksLoader
 {
+    private const int CursorIconSize = 32;
+
     private sealed class PackManifest
     {
         public string Id { get; set; } = "";
@@ -63,23 +67,34 @@ internal static class PacksLoader
     private sealed class PendingSprite
     {
         public string Pack = "";
-        public string Sprite = "";
+        public SpriteID Sprite;
         public string Path = "";
     }
 
     private sealed class PendingSound
     {
         public string Pack = "";
-        public string Sound = "";
+        public SoundID Sound;
         public string Path = "";
     }
 
     private static readonly List<PendingSprite> pendingSprites = new();
     private static readonly List<PendingSound> pendingSounds = new();
+
     private static readonly JsonSerializerOptions jsonOptions = new()
     {
         PropertyNameCaseInsensitive = true,
         ReadCommentHandling = JsonCommentHandling.Skip,
+        AllowTrailingCommas = true,
+        NumberHandling = JsonNumberHandling.AllowReadingFromString,
+    };
+
+    /// <summary>Atlases Mod98 grows at runtime for mod icons; a pack replacing one would hide every mod icon.</summary>
+    private static readonly HashSet<SpriteID> ExtendedAtlases = new()
+    {
+        SpriteID.Spr_UI_WeaponIcons,
+        SpriteID.Spr_UI_PassiveIcons,
+        SpriteID.Spr_UI_CursorIcons,
     };
 
     internal static void LoadAll(ManualLogSource log)
@@ -127,6 +142,10 @@ internal static class PacksLoader
                 int cursors = LoadCursors(pack, directory, log);
                 log.LogInfo($"packs: '{pack.Id}' {pack.Version}: sprites={sprites}, sounds={sounds}, music={music}, cursors={cursors}");
             }
+            catch (JsonException e)
+            {
+                log.LogError($"packs: {manifestPath}: bad JSON at {DescribeJsonError(e)}: {e.Message}");
+            }
             catch (Exception e)
             {
                 log.LogError($"packs: {directory}: {e.Message}");
@@ -142,11 +161,17 @@ internal static class PacksLoader
             {
                 Color[]? pixels = Api.LoadPixels(typeof(PacksPlugin).Assembly, sprite.Path, out int width, out int height);
                 if (pixels is null)
+                {
+                    log.LogError($"packs: '{sprite.Pack}' sprite {sprite.Sprite}: PNG did not decode: {sprite.Path}");
                     continue;
+                }
 
                 var texture = Api.CreateTexture(pixels, width, height);
                 if (texture is null)
+                {
+                    log.LogError($"packs: '{sprite.Pack}' sprite {sprite.Sprite}: texture could not be created: {sprite.Path}");
                     continue;
+                }
 
                 Api.RegisterSprite(sprite.Sprite, texture);
                 log.LogInfo($"packs: '{sprite.Pack}' sprite {sprite.Sprite} <- {System.IO.Path.GetFileName(sprite.Path)}");
@@ -165,7 +190,10 @@ internal static class PacksLoader
             {
                 SoundEffect? effect = Api.LoadSound(typeof(PacksPlugin).Assembly, sound.Path);
                 if (effect is null)
+                {
+                    log.LogError($"packs: '{sound.Pack}' sound {sound.Sound}: WAV did not load: {sound.Path}");
                     continue;
+                }
 
                 Api.RegisterSound(sound.Sound, effect);
                 log.LogInfo($"packs: '{sound.Pack}' sound {sound.Sound} <- {System.IO.Path.GetFileName(sound.Path)}");
@@ -187,15 +215,31 @@ internal static class PacksLoader
         int count = 0;
         foreach (KeyValuePair<string, string> entry in pack.Sprites)
         {
+            if (!IsEnumName(entry.Key) ||
+                !Enum.TryParse<SpriteID>(entry.Key, ignoreCase: true, out SpriteID sprite) ||
+                !Enum.IsDefined(typeof(SpriteID), sprite))
+            {
+                log.LogError($"packs: '{pack.Id}' sprite '{entry.Key}': not a SpriteID name, check the spelling; skipped");
+                continue;
+            }
+
+            if (ExtendedAtlases.Contains(sprite))
+            {
+                log.LogError(
+                    $"packs: '{pack.Id}' sprite {sprite}: this atlas is extended by Mod98 for custom weapon/passive/cursor icons, " +
+                    "so a pack cannot replace it; use another SpriteID; skipped");
+                continue;
+            }
+
             try
             {
                 string path = ResolveFile(directory, entry.Value, ".png");
-                pendingSprites.Add(new PendingSprite { Pack = pack.Id, Sprite = entry.Key, Path = path });
+                pendingSprites.Add(new PendingSprite { Pack = pack.Id, Sprite = sprite, Path = path });
                 count++;
             }
             catch (Exception e)
             {
-                log.LogError($"packs: '{pack.Id}' sprite {entry.Key}: {e.Message}");
+                log.LogError($"packs: '{pack.Id}' sprite {sprite}: {e.Message}");
             }
         }
 
@@ -210,15 +254,23 @@ internal static class PacksLoader
         int count = 0;
         foreach (KeyValuePair<string, string> entry in pack.Sounds)
         {
+            if (!IsEnumName(entry.Key) ||
+                !Enum.TryParse<SoundID>(entry.Key, ignoreCase: true, out SoundID sound) ||
+                !Enum.IsDefined(typeof(SoundID), sound))
+            {
+                log.LogError($"packs: '{pack.Id}' sound '{entry.Key}': not a SoundID name, check the spelling; skipped");
+                continue;
+            }
+
             try
             {
                 string path = ResolveFile(directory, entry.Value, ".wav");
-                pendingSounds.Add(new PendingSound { Pack = pack.Id, Sound = entry.Key, Path = path });
+                pendingSounds.Add(new PendingSound { Pack = pack.Id, Sound = sound, Path = path });
                 count++;
             }
             catch (Exception e)
             {
-                log.LogError($"packs: '{pack.Id}' sound {entry.Key}: {e.Message}");
+                log.LogError($"packs: '{pack.Id}' sound {sound}: {e.Message}");
             }
         }
 
@@ -262,16 +314,34 @@ internal static class PacksLoader
         {
             try
             {
+                if (!ValidateCursor(pack.Id, entry, log))
+                    continue;
+
                 string icon = ResolveFile(directory, entry.Icon, ".png");
                 Color[]? pixels = Api.LoadPixels(typeof(PacksPlugin).Assembly, icon, out int width, out int height);
-                if (pixels is null || width != 32 || height != 32)
+                if (pixels is null)
                 {
-                    log.LogError($"packs: '{pack.Id}' cursor {entry.Title}: icon must be 32x32");
+                    log.LogError($"packs: '{pack.Id}' cursor '{entry.Title}': icon did not decode: {entry.Icon}; skipped");
                     continue;
                 }
 
-                if (!Enum.TryParse(entry.StartingWeapon, ignoreCase: true, out ItemIDs weapon))
+                if (width != CursorIconSize || height != CursorIconSize)
+                {
+                    log.LogError(
+                        $"packs: '{pack.Id}' cursor '{entry.Title}': icon must be {CursorIconSize}x{CursorIconSize}, " +
+                        $"got {width}x{height}; skipped");
+                    continue;
+                }
+
+                if (!IsEnumName(entry.StartingWeapon) ||
+                    !Enum.TryParse<ItemIDs>(entry.StartingWeapon, ignoreCase: true, out ItemIDs weapon) ||
+                    !Enum.IsDefined(typeof(ItemIDs), weapon))
+                {
+                    log.LogWarning(
+                        $"packs: '{pack.Id}' cursor '{entry.Title}': startingWeapon '{entry.StartingWeapon}' is not a vanilla " +
+                        $"ItemIDs value, using {ItemIDs.CDLauncher}");
                     weapon = ItemIDs.CDLauncher;
+                }
 
                 var cursor = new CursorDefinition
                 {
@@ -299,6 +369,50 @@ internal static class PacksLoader
         }
 
         return count;
+    }
+
+    private static bool ValidateCursor(string pack, CursorEntry entry, ManualLogSource log)
+    {
+        // "!(x > 0)" and "!(x >= 0)" reject NaN as well.
+        if (!(entry.MaxHealth > 0f))
+        {
+            log.LogError($"packs: '{pack}' cursor '{entry.Title}': MaxHealth must be greater than 0, got {entry.MaxHealth}; skipped");
+            return false;
+        }
+
+        if (!(entry.Reach >= 0f))
+        {
+            log.LogError($"packs: '{pack}' cursor '{entry.Title}': Reach must be 0 or greater, got {entry.Reach}; skipped");
+            return false;
+        }
+
+        if (entry.OriginX < 0 || entry.OriginX >= CursorIconSize)
+        {
+            log.LogError($"packs: '{pack}' cursor '{entry.Title}': OriginX must be 0..{CursorIconSize - 1}, got {entry.OriginX}; skipped");
+            return false;
+        }
+
+        if (entry.OriginY < 0 || entry.OriginY >= CursorIconSize)
+        {
+            log.LogError($"packs: '{pack}' cursor '{entry.Title}': OriginY must be 0..{CursorIconSize - 1}, got {entry.OriginY}; skipped");
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>Rejects blank and all-digit names; a number is never a SpriteID, SoundID or ItemIDs name.</summary>
+    private static bool IsEnumName(string? name) =>
+        !string.IsNullOrWhiteSpace(name) && !name.Trim().All(char.IsDigit);
+
+    /// <summary>STJ reports 0-based line and byte position; log them 1-based as editors count them.</summary>
+    private static string DescribeJsonError(JsonException e)
+    {
+        string path = string.IsNullOrEmpty(e.Path) ? "$" : e.Path;
+
+        return e.LineNumber is long line && e.BytePositionInLine is long column
+            ? $"line {line + 1}, column {column + 1} (path {path})"
+            : $"an unknown line (path {path})";
     }
 
     private static string ResolveFile(string directory, string relative, string extension)
