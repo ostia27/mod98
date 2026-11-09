@@ -333,13 +333,11 @@ internal static class PacksLoader
                     continue;
                 }
 
-                if (!IsEnumName(entry.StartingWeapon) ||
-                    !Enum.TryParse<ItemIDs>(entry.StartingWeapon, ignoreCase: true, out ItemIDs weapon) ||
-                    !Enum.IsDefined(typeof(ItemIDs), weapon))
+                if (!TryResolveStartingWeapon(entry.StartingWeapon, out ItemIDs weapon))
                 {
                     log.LogWarning(
-                        $"packs: '{pack.Id}' cursor '{entry.Title}': startingWeapon '{entry.StartingWeapon}' is not a vanilla " +
-                        $"ItemIDs value, using {ItemIDs.CDLauncher}");
+                        $"packs: '{pack.Id}' cursor '{entry.Title}': startingWeapon '{entry.StartingWeapon}' is neither a vanilla " +
+                        $"ItemIDs value nor a registered weapon, using {ItemIDs.CDLauncher}");
                     weapon = ItemIDs.CDLauncher;
                 }
 
@@ -401,7 +399,23 @@ internal static class PacksLoader
         return true;
     }
 
-    /// <summary>Rejects blank and all-digit names; a number is never a SpriteID, SoundID or ItemIDs name.</summary>
+    /// <summary>
+    /// Resolves a manifest startingWeapon: a vanilla ItemIDs name first, then a weapon registered with Mod98.
+    /// Numeric strings reach the API lookup too, so a registered custom id is accepted.
+    /// </summary>
+    private static bool TryResolveStartingWeapon(string? name, out ItemIDs weapon)
+    {
+        if (!string.IsNullOrWhiteSpace(name) &&
+            Enum.TryParse(name, ignoreCase: true, out weapon) &&
+            Enum.IsDefined(typeof(ItemIDs), weapon))
+        {
+            return true;
+        }
+
+        return Api.TryGetWeaponItemId(name ?? "", out weapon);
+    }
+
+    /// <summary>Rejects blank and all-digit names; a number is never a SpriteID or SoundID name.</summary>
     private static bool IsEnumName(string? name) =>
         !string.IsNullOrWhiteSpace(name) && !name.Trim().All(char.IsDigit);
 

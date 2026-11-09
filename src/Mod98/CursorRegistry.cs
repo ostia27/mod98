@@ -107,9 +107,10 @@ internal static class CursorRegistry
             return false;
         }
 
-        if (!Enum.IsDefined(typeof(ItemIDs), cursor.StartingWeapon))
+        if (!Enum.IsDefined(typeof(ItemIDs), cursor.StartingWeapon) &&
+            !ApiState.Instance.IsRegisteredWeapon(cursor.StartingWeapon))
         {
-            error = $"StartingWeapon '{cursor.StartingWeapon}' is not a vanilla ItemIDs value";
+            error = $"StartingWeapon '{cursor.StartingWeapon}' is neither a vanilla ItemIDs value nor a registered custom weapon";
             return false;
         }
 
