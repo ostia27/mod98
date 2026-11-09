@@ -5,7 +5,7 @@ namespace Mod98;
 public static partial class Api
 {
     /// <summary>API version, also reported to BepInEx in <see cref="BepInEx.BepInPlugin"/>.</summary>
-    public const string Version = "0.9.0";
+    public const string Version = "0.10.0";
 
     private static ApiState State => ApiState.Instance;
 

@@ -25,6 +25,12 @@ internal static class IconAtlas
     /// <summary>Edge of one passive icon cell, as the game draws it.</summary>
     internal const int PassiveCell = 32;
 
+    /// <summary>Edge of one cursor cell, as the game draws it.</summary>
+    internal const int CursorCell = 32;
+
+    /// <summary>First free column in the vanilla cursor atlas (896 / 32).</summary>
+    private const int CursorBaseSlot = 28;
+
     /// <summary>Frames one mod enemy occupies in the monster atlas.</summary>
     internal const int MonsterFrames = 4;
 
@@ -62,6 +68,8 @@ internal static class IconAtlas
         [SpriteID.Spr_UI_WeaponIcons] = new AtlasState { Cell = WeaponCell, Rows = 5, BaseSlot = 32 },
         // 32x32, one row.
         [SpriteID.Spr_UI_PassiveIcons] = new AtlasState { Cell = PassiveCell, Rows = 1, BaseSlot = 32 },
+        // 32x32 cursor cells; one column per cursor.
+        [SpriteID.Spr_UI_CursorIcons] = new AtlasState { Cell = CursorCell, BaseSlot = CursorBaseSlot },
         // Monster atlases only grow by whole rows, so mod images never overwrite vanilla cells.
         [SpriteID.Spr_Monsters_Normal] = new AtlasState { Cell = MonsterCell },
         [SpriteID.Spr_Monsters_Outlined] = new AtlasState { Cell = MonsterCell },

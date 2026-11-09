@@ -12,7 +12,7 @@ Close the game, extract the pack into the game folder next to `DS98.exe`, start 
 replaces `Desktop Survivors 98.deps.json` and `Desktop Survivors 98.runtimeconfig.json`; accept both. The
 `STARTUP_HOOKS` line in the replaced `runtimeconfig.json` loads `BepInEx.NET.CoreCLR.dll`.
 
-`BepInEx/LogOutput.log` must contain `BepInEx 6.0.0-be.697` and `Loading [Mod98 0.9.0]`.
+`BepInEx/LogOutput.log` must contain `BepInEx 6.0.0-be.697` and `Loading [Mod98 0.10.0]`.
 
 Mods go to `BepInEx/plugins/`: a `.dll`, optionally with a folder of assets next to it.
 
@@ -20,7 +20,7 @@ Mods go to `BepInEx/plugins/`: a `.dll`, optionally with a folder of assets next
 
 ```bash
 dotnet build src/Mod98/Mod98.csproj -c Release
-python pack/build.py                       # dist/Mod98-0.9.0.zip
+python pack/build.py                       # dist/Mod98-0.10.0.zip
 ```
 
 `GameDir` defaults to `C:\Program Files (x86)\Steam\steamapps\common\Desktop Survivors 98`; override it with
@@ -93,6 +93,9 @@ A registered zone can use its own music. `Api.RegisterZoneMusic(zone, "assets/ex
 takes OGG files next to the mod DLL; the combat file is optional. The game's fades, pause and volume still
 apply.
 
+`Api.RegisterCursor(new CursorDefinition { ... })` adds a cursor to the run setup menu. The icon is 32x32, the
+starting weapon must be vanilla, and `Stats` null copies the Classic stats. See the docs for the full list.
+
 `LoadTexture` needs the game's `GraphicsDevice`, which does not exist during `Load()`, so call it from
 `GameReady`. `LoadSound` needs no device: it reads a RIFF/WAVE file, so `Load()` works; OGG is not supported
 there. `GameReady` fires once, in the first updated frame; a handler subscribed later can check
@@ -102,6 +105,12 @@ Game state reads (`Player`, `Health`, `Currency`, `DataDirectory`) work at any t
 during `Load()`. `Heal` and `Damage` call the game methods once the player exists; `AddCurrency` has no such
 check but needs the HUD, so call it from a run event, not from `Load()`. Everything runs on the game thread,
 so do not block in a handler.
+
+## Packs
+
+`Mod98.Packs` is a separate plugin that loads data-only asset packs from `BepInEx/plugins/Mod98Packs/<pack>/`.
+A `pack.json` can replace sprites and sounds, set zone music, and add cursors. It does not add weapons,
+passives or enemy behaviour; those still need C#. See `src/Mod98.Packs/README.md`.
 
 ## Documentation
 
