@@ -10,7 +10,7 @@ public sealed class WaveDefinition
     /// <summary>Mod-chosen identifier of the wave, compared case-insensitively.</summary>
     public string Id { get; set; } = "";
 
-    /// <summary>Enemies the wave spawns: vanilla values or ids registered with <see cref="Api.RegisterEnemy"/>; at least one valid value is required.</summary>
+    /// <summary>Enemies the wave spawns: vanilla values or ids registered with <see cref="Api.RegisterEnemy(EnemyDefinition)"/>; at least one valid value is required.</summary>
     public IReadOnlyList<EnemyTypes> EnemyPool { get; set; } = Array.Empty<EnemyTypes>();
 
     /// <summary>Seconds between spawn ticks, which the game treats as an interval, so smaller values spawn faster.</summary>

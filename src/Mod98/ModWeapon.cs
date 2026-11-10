@@ -12,7 +12,7 @@ namespace Mod98;
 /// <summary>
 /// Base class for a weapon that needs no hand-written <see cref="ItemID"/>, icon slot or reserved item id.
 /// Register a concrete subclass with <see cref="Api.RegisterWeapon{T}"/>; the id and icon come from
-/// <see cref="ModWeaponRegistry"/>, the texture from <see cref="Texture"/>.
+/// <see cref="ModItemRegistry"/>, the texture from <see cref="Texture"/>.
 /// </summary>
 public abstract class ModWeapon : Weapon
 {
@@ -34,10 +34,10 @@ public abstract class ModWeapon : Weapon
     }
 
     /// <inheritdoc/>
-    public sealed override ItemIDs ItemID => ModWeaponRegistry.ItemId(GetType());
+    public sealed override ItemIDs ItemID => ModItemRegistry.ItemId(GetType());
 
     /// <inheritdoc/>
-    public sealed override int SpriteIndex => ModWeaponRegistry.IconSlot(GetType());
+    public sealed override int SpriteIndex => ModItemRegistry.WeaponIconSlot(GetType());
 
     /// <inheritdoc/>
     public override string BaseDescription => "";
@@ -81,17 +81,7 @@ public abstract class ModWeapon : Weapon
     /// Texture file relative to the mod DLL, by default <c>&lt;namespace with slashes&gt;/&lt;class name&gt;.png</c>.
     /// A path without an extension gets <c>.png</c> appended.
     /// </summary>
-    public virtual string Texture
-    {
-        get
-        {
-            Type type = GetType();
-            string name = type.Name;
-            string path = string.IsNullOrEmpty(type.Namespace) ? name : type.Namespace.Replace('.', '/') + "/" + name;
-
-            return Path.HasExtension(path) ? path : path + ".png";
-        }
-    }
+    public virtual string Texture => ModItemRegistry.DefaultTexturePath(GetType());
 
     /// <summary>
     /// Plays a WAV file relative to the mod DLL. Kept as the original entry point; forwards to

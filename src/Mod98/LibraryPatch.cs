@@ -40,7 +40,7 @@ internal static class LibraryPatch
 
         int added = 0;
 
-        foreach (KeyValuePair<Type, (string Title, string Text)> entry in ModWeaponRegistry.LoreItems)
+        foreach (KeyValuePair<Type, (string Title, string Text)> entry in ModItemRegistry.LoreItems)
         {
             if (string.IsNullOrEmpty(entry.Value.Text))
                 continue;

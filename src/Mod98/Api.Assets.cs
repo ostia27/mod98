@@ -322,6 +322,29 @@ public static partial class Api
         }
     }
 
+    /// <summary>
+    /// True when an optional file exists next to the mod DLL. Unlike <c>ResolveAssetPath</c> this never logs, so a
+    /// missing optional asset is not reported as an error.
+    /// </summary>
+    internal static bool AssetExists(Assembly owner, string relativePath)
+    {
+        try
+        {
+            if (owner is null || string.IsNullOrWhiteSpace(relativePath))
+                return false;
+
+            string? modDirectory = Path.GetDirectoryName(owner.Location);
+            if (string.IsNullOrEmpty(modDirectory))
+                return false;
+
+            return File.Exists(Path.GetFullPath(Path.Combine(modDirectory, relativePath)));
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
     private static string? ResolveAssetPath(Assembly modAssembly, string relativePath, string caller)
     {
         if (modAssembly is null)

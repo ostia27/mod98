@@ -21,7 +21,7 @@ public sealed class ZoneDefinition
     /// <summary>Copied into <c>ZoneData.secondsPerRoom</c>, which the current game build never reads.</summary>
     public int SecondsPerRoom { get; set; } = 60;
 
-    /// <summary>Enemies that spawn in the zone: vanilla values or ids registered with <see cref="Api.RegisterEnemy"/>; at least one valid value is required.</summary>
+    /// <summary>Enemies that spawn in the zone: vanilla values or ids registered with <see cref="Api.RegisterEnemy(EnemyDefinition)"/>; at least one valid value is required.</summary>
     public List<EnemyTypes> EnemyTypes { get; set; } = new();
 
     /// <summary>Vanilla track played in the zone; <see cref="Api.RegisterZoneMusic(string, string, string)"/> replaces it with custom OGG files.</summary>
