@@ -1,3 +1,4 @@
+using System.Reflection;
 using DesktopSurvivors.Behaviors.Player;
 using DesktopSurvivors.Managers;
 using DesktopSurvivors98.Shared.Items;
@@ -5,7 +6,7 @@ using Microsoft.Xna.Framework;
 
 namespace Mod98;
 
-/// <summary>Describes a cursor added by <see cref="Api.RegisterCursor"/>.</summary>
+/// <summary>Describes a cursor added by <see cref="Api.RegisterCursor(CursorDefinition)"/>.</summary>
 public sealed class CursorDefinition
 {
     /// <summary>Name shown in the cursor menu.</summary>
@@ -20,8 +21,16 @@ public sealed class CursorDefinition
     /// <summary>Vanilla weapon the cursor starts with.</summary>
     public ItemIDs StartingWeapon { get; set; } = ItemIDs.CDLauncher;
 
-    /// <summary>32x32 icon pixels; required.</summary>
+    /// <summary>32x32 icon pixels; set either this or <see cref="Texture"/>, not both.</summary>
     public Color[]? Pixels { get; set; }
+
+    /// <summary>
+    /// 32x32 texture file relative to the mod DLL, read with
+    /// <see cref="Api.LoadPixels(Assembly, string, out int, out int)"/> during registration; a path without an
+    /// extension gets <c>.png</c> appended. The decoded pixels land in <see cref="Pixels"/>.
+    /// Set either this or <see cref="Pixels"/>, not both.
+    /// </summary>
+    public string? Texture { get; set; }
 
     /// <summary>Cursor hotspot X inside the icon.</summary>
     public int OriginX { get; set; } = 10;

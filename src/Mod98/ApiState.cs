@@ -152,6 +152,12 @@ internal sealed class ApiState
     /// <summary>True if the type already went through the normal weapon registration path.</summary>
     internal bool IsWeaponRegistered(Type type) => weaponTypes.Contains(type);
 
+    /// <summary>True if the type already went through the normal passive registration path.</summary>
+    internal bool IsPassiveRegistered(Type type) => passiveTypes.Contains(type);
+
+    /// <summary>True if the type already went through the normal item drop registration path.</summary>
+    internal bool IsItemDropRegistered(Type type) => itemDropTypes.Contains(type);
+
     private bool IsClaimedByRegisteredItem(int rawId)
     {
         var id = (ItemIDs)rawId;
