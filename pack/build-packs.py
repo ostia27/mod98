@@ -1,14 +1,5 @@
 #!/usr/bin/env python3
-"""Builds the Mod98.Packs archive: the plugin DLL and its readme, nothing else.
 
-    python pack/build-packs.py
-
-This archive is separate from the main `pack/build.py` output on purpose: it never
-contains BepInEx core, the startup hook, the replaced game files or Mod98.dll, so
-installing both zips into the same game folder cannot overwrite anything twice.
-
-Run it after `pack/build.py`, which recreates the whole `dist/` directory.
-"""
 import os
 import re
 import sys
@@ -20,8 +11,7 @@ PLUGIN = os.path.join(ROOT, "src", "Mod98.Packs", "bin", "Release", "net6.0", "M
 README = os.path.join(ROOT, "src", "Mod98.Packs", "README.md")
 DIST = os.path.join(ROOT, "dist")
 
-# the readme goes into its own folder: a second README.md at BepInEx/plugins would
-# collide with the one the main Mod98 pack installs next to it
+
 ENTRIES = {
     "BepInEx/plugins/Mod98.Packs.dll": PLUGIN,
     "BepInEx/plugins/Mod98.Packs/README.md": README,
@@ -43,7 +33,7 @@ def version():
 
 
 def forbidden(name):
-    """Returns why an archive member does not belong here, or None."""
+
     base = name.rsplit("/", 1)[-1]
     if name == "BepInEx/core" or name.startswith("BepInEx/core/"):
         return "BepInEx core"

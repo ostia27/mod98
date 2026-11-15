@@ -1,14 +1,6 @@
 #!/usr/bin/env python3
-"""Builds the published Mod98 archive from the installed game and the built plugin.
 
-    python pack/build.py [game-path]
-
-The zip is written to a temporary file and checked against the expected release
-layout before `os.replace` publishes it. This script recreates `dist/`, so run
-`pack/build-packs.py` afterwards when the Packs archive is needed too.
-"""
 import collections
-import json
 import os
 import re
 import shutil
@@ -17,13 +9,12 @@ import urllib.request
 import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-GAME = sys.argv[1] if len(sys.argv) > 1 else os.environ.get(
-    "DS98_GAME_DIR", r"C:\Program Files (x86)\Steam\steamapps\common\Desktop Survivors 98")
+PACK_DIR = os.path.join(ROOT, "pack")
 
 BEPINEX_ZIP = os.path.join(ROOT, "third_party", "BepInEx-NET.CoreCLR-net6.0-win-x64-6.0.0-pre.2.zip")
 BEPINEX_URL = ("https://github.com/BepInEx/BepInEx/releases/download/v6.0.0-pre.2/"
                "BepInEx-NET.CoreCLR-net6.0-win-x64-6.0.0-pre.2.zip")
-# Set once the fork is published; the release asset is the canonical hook.
+
 HOOK_URL = os.environ.get("MOD98_HOOK_URL", "")
 LOCAL_HOOK = os.path.join(
     ROOT, "..", "bepinex-ds98", "bepinex", "Runtimes", "NET", "BepInEx.NET.CoreCLR",
@@ -32,19 +23,16 @@ PLUGIN = os.path.join(ROOT, "src", "Mod98", "bin", "Release", "net6.0", "Mod98.d
 DIST = os.path.join(ROOT, "dist")
 STAGE = os.path.join(DIST, "Mod98")
 
-# The published pack must contain exactly these 21 files. The startup hook and
-# BepInEx core come from the release zip, the plugin and its XML from the
-# Release build, the two game files from the install, and README.md from here.
+INSTALL_SCRIPTS = ("install.bat", "uninstall.bat", "install.ps1", "install.sh")
+
 EXPECTED_FILES = {
-    # startup hook: the .dll is our fork, the .xml ships with BepInEx
-    "BepInEx.NET.CoreCLR.dll",
-    "BepInEx.NET.CoreCLR.xml",
-    # BepInEx core
     "BepInEx/core/0Harmony.dll",
     "BepInEx/core/BepInEx.Core.dll",
     "BepInEx/core/BepInEx.Core.xml",
     "BepInEx/core/BepInEx.NET.Common.dll",
     "BepInEx/core/BepInEx.NET.Common.xml",
+    "BepInEx/core/BepInEx.NET.CoreCLR.dll",
+    "BepInEx/core/BepInEx.NET.CoreCLR.xml",
     "BepInEx/core/BepInEx.Preloader.Core.dll",
     "BepInEx/core/BepInEx.Preloader.Core.xml",
     "BepInEx/core/Mono.Cecil.dll",
@@ -54,12 +42,12 @@ EXPECTED_FILES = {
     "BepInEx/core/MonoMod.RuntimeDetour.dll",
     "BepInEx/core/MonoMod.Utils.dll",
     "BepInEx/core/SemanticVersioning.dll",
-    # Mod98 plugin and its XML documentation
     "BepInEx/plugins/Mod98.dll",
     "BepInEx/plugins/Mod98.xml",
-    # game files replaced by the pack
-    "Desktop Survivors 98.deps.json",
-    "Desktop Survivors 98.runtimeconfig.json",
+    "install.bat",
+    "uninstall.bat",
+    "install.ps1",
+    "install.sh",
     "README.md",
 }
 
@@ -75,22 +63,8 @@ def version():
     return match.group(1) if match else fail("cannot read Api.Version")
 
 
-def require_startup_hook(game):
-    path = os.path.join(game, "Desktop Survivors 98.runtimeconfig.json")
-    if not os.path.isfile(path):
-        fail(f"game runtimeconfig.json not found: {path}")
-
-    with open(path, encoding="utf-8") as file:
-        config = json.load(file)
-
-    hooks = config.get("runtimeOptions", {}).get("configProperties", {}).get("STARTUP_HOOKS", "")
-    if "BepInEx.NET.CoreCLR" not in hooks:
-        fail("game runtimeconfig.json has no STARTUP_HOOKS=BepInEx.NET.CoreCLR; "
-             "the pack would install but never load the hook")
-
-
 def verify(path):
-    """Rejects a pack whose contents differ from the 21 expected release files."""
+
     with zipfile.ZipFile(path) as archive:
         names = archive.namelist()
         corrupt = archive.testzip()
@@ -116,12 +90,8 @@ def verify(path):
 
 
 def main():
-    if not os.path.isdir(GAME):
-        fail(f"game folder not found: {GAME}")
     if not os.path.isfile(PLUGIN):
         fail("build the plugin first: dotnet build src/Mod98/Mod98.csproj -c Release")
-
-    require_startup_hook(GAME)
 
     hook = os.environ.get("MOD98_HOOK") or LOCAL_HOOK
     if not os.path.isfile(hook):
@@ -136,32 +106,41 @@ def main():
         os.makedirs(os.path.dirname(BEPINEX_ZIP), exist_ok=True)
         urllib.request.urlretrieve(BEPINEX_URL, BEPINEX_ZIP)
 
-    # build-packs.py writes into the same dist/ directory, so this script
-    # recreates it; run build-packs.py afterwards (see README).
+
     shutil.rmtree(DIST, ignore_errors=True)
-    os.makedirs(os.path.join(STAGE, "BepInEx"))
+    os.makedirs(os.path.join(STAGE, "BepInEx", "core"), exist_ok=True)
+    os.makedirs(os.path.join(STAGE, "BepInEx", "plugins"), exist_ok=True)
 
     with zipfile.ZipFile(BEPINEX_ZIP) as archive:
         archive.extractall(STAGE)
 
-    # the release hook is replaced by our fork
+
     for name in ("BepInEx.NET.CoreCLR.dll", "BepInEx.NET.CoreCLR.deps.json"):
         for path in (os.path.join(STAGE, name), os.path.join(STAGE, "BepInEx", "core", name)):
             if os.path.exists(path):
                 os.chmod(path, 0o666)
                 os.remove(path)
 
-    shutil.copy(hook, os.path.join(STAGE, "BepInEx.NET.CoreCLR.dll"))
+
+    root_hook_xml = os.path.join(STAGE, "BepInEx.NET.CoreCLR.xml")
+    core_hook_xml = os.path.join(STAGE, "BepInEx", "core", "BepInEx.NET.CoreCLR.xml")
+    if os.path.isfile(root_hook_xml):
+        shutil.move(root_hook_xml, core_hook_xml)
+
+    shutil.copy(hook, os.path.join(STAGE, "BepInEx", "core", "BepInEx.NET.CoreCLR.dll"))
     shutil.copy(PLUGIN, os.path.join(STAGE, "BepInEx", "plugins"))
     docs = os.path.splitext(PLUGIN)[0] + ".xml"
     if os.path.isfile(docs):
         shutil.copy(docs, os.path.join(STAGE, "BepInEx", "plugins"))
 
-    for name in ("Desktop Survivors 98.deps.json", "Desktop Survivors 98.runtimeconfig.json"):
-        shutil.copy(os.path.join(GAME, name), STAGE)
+    for script in INSTALL_SCRIPTS:
+        source = os.path.join(PACK_DIR, script)
+        if not os.path.isfile(source):
+            fail(f"missing installer script: {source}")
+        shutil.copy(source, STAGE)
 
     shutil.copy(os.path.join(ROOT, "README.md"), STAGE)
-    # changelog.txt belongs to BepInEx and has nothing to do with the mod
+
     for junk in ("changelog.txt",):
         path = os.path.join(STAGE, junk)
         if os.path.exists(path):
@@ -177,7 +156,15 @@ def main():
                 dirnames.sort()
                 for name in sorted(files):
                     path = os.path.join(dirpath, name)
-                    archive.write(path, os.path.relpath(path, STAGE))
+                    rel = os.path.relpath(path, STAGE).replace(os.sep, "/")
+                    if rel == "install.sh":
+                        info = zipfile.ZipInfo(rel)
+                        info.compress_type = zipfile.ZIP_DEFLATED
+                        info.external_attr = 0o100755 << 16
+                        with open(path, "rb") as f:
+                            archive.writestr(info, f.read().replace(b"\r\n", b"\n"))
+                    else:
+                        archive.write(path, rel)
         names = verify(temp)
     except BaseException:
         if os.path.exists(temp):
