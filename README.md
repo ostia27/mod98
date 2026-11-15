@@ -4,13 +4,30 @@ Modding API for *Desktop Survivors 98*. It is a BepInEx 6 plugin with GUID `mod9
 to mods.
 
 Repositories: mod98 (this one), [`bepinex-ds98`](../bepinex-ds98) (pinned BepInEx fork),
-[`mod98-testmod`](../mod98-testmod) (example mod), [`mod98-docs`](../mod98-docs) (documentation site).
+[`mod98-devtools`](../mod98-devtools) (debug hotkeys), [`mod98-testmod`](../mod98-testmod) (example mod),
+[`mod98-docs`](../mod98-docs) (documentation site).
 
 ## Install
 
-Close the game, extract the pack into the game folder next to `DS98.exe`, start the game from Steam. The pack
-replaces `Desktop Survivors 98.deps.json` and `Desktop Survivors 98.runtimeconfig.json`; accept both. The
-`STARTUP_HOOKS` line in the replaced `runtimeconfig.json` loads `BepInEx.NET.CoreCLR.dll`.
+### Windows
+
+Close the game, extract the pack into the game folder next to `DS98.exe`, and run `install.bat`. The installer
+backs up `Desktop Survivors 98.runtimeconfig.json` and adds `STARTUP_HOOKS` pointing at
+`BepInEx\core\BepInEx.NET.CoreCLR.dll`; `Desktop Survivors 98.deps.json` is left untouched. Start the game from
+Steam.
+
+### Linux / Steam Deck (Proton)
+
+*Desktop Survivors 98* is a Windows build running under Proton:
+
+1. Extract the pack into the game folder next to `DS98.exe` and run `./install.sh` (requires `python3`). It
+   patches `Desktop Survivors 98.runtimeconfig.json` with the Proton `Z:\...` path and prints the exact Steam
+   Launch Options line.
+2. If you launch in **Console Mode** (`DS98_OpenGL.exe`, single-file bundle), .NET ignores the external
+   `runtimeconfig.json`. Set the game's Steam Launch Options to the line printed by `install.sh`:
+   ```
+   DOTNET_STARTUP_HOOKS="Z:\path\to\Desktop Survivors 98\BepInEx\core\BepInEx.NET.CoreCLR.dll" %command%
+   ```
 
 `BepInEx/LogOutput.log` must contain `BepInEx 6.0.0-be.697` and `Loading [Mod98 0.10.0]`.
 
@@ -30,11 +47,7 @@ adds the Packs archive and leaves the main zip alone; it needs `src/Mod98.Packs/
 which is why the Packs project is built first.
 
 `GameDir` defaults to `C:\Program Files (x86)\Steam\steamapps\common\Desktop Survivors 98`; override it with
-`-p:GameDir=...` or `DS98_GAME_DIR`. The game folder is also the first argument of `pack/build.py`.
-
-`pack/build.py` copies the game's `deps.json` and `runtimeconfig.json` into the pack unchanged, so the game's
-`runtimeconfig.json` must already carry `"STARTUP_HOOKS": "BepInEx.NET.CoreCLR"`; without that line the pack
-installs and never loads the hook. The script fails instead of producing such a pack.
+`-p:GameDir=...` or `DS98_GAME_DIR`. `pack/build.py` bundles no game files and does not need the game folder.
 
 Set `MOD98_HOOK` to use a specific hook build. Without it the script takes `../bepinex-ds98` when that build
 exists, otherwise downloads `MOD98_HOOK_URL`. The BepInEx release is downloaded into `third_party/` when it is
@@ -103,8 +116,9 @@ takes OGG files next to the mod DLL; the combat file is optional. The game's fad
 apply.
 
 `Api.RegisterCursor(new CursorDefinition { ... })` adds a cursor to the run setup menu. The icon is 32x32,
-`Stats` is required (a null `Stats` is rejected), and `StartingWeapon` must be a vanilla `ItemIDs` value; it
-defaults to `CDLauncher`. At most three mod cursors can be registered. See the docs for the full list.
+`Stats` is required (a null `Stats` is rejected), and `StartingWeapon` accepts a vanilla `ItemIDs` value or a
+registered custom weapon; it defaults to `CDLauncher`. At most three mod cursors can be registered. See the docs
+for the full list.
 
 `LoadTexture` needs the game's `GraphicsDevice`, which does not exist during `Load()`, so call it through
 `Api.WhenGameReady(callback)` or from a `GameReady` handler. `WhenGameReady` runs the callback immediately when
@@ -129,14 +143,16 @@ The `mod98-docs` repository holds the guide and the API reference (`npm run dev`
 
 ## Uninstall
 
-Delete `BepInEx/`, `BepInEx.NET.CoreCLR.dll` and `BepInEx.NET.CoreCLR.xml` from the game folder, then in
-Steam choose Properties > Installed files > Verify integrity of game files.
+Run `uninstall.bat` (Windows) or `./install.sh --uninstall` (Linux/Steam Deck) to restore
+`Desktop Survivors 98.runtimeconfig.json` from its backup, then delete `BepInEx/`, `install.bat`,
+`uninstall.bat`, `install.ps1`, `install.sh`, and `README.md` from the game folder (and clear any Steam Launch
+Options if you set `DOTNET_STARTUP_HOOKS`).
 
 ## Troubleshooting
 
 ### Mods stopped working after a game update
 
-Steam restored `deps.json` and `runtimeconfig.json`, so the hook no longer runs. Extract the pack again.
+Steam restored `Desktop Survivors 98.runtimeconfig.json`, so the hook no longer runs. Run `install.bat` again.
 
 ### The game does not start after a mod is removed
 
