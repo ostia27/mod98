@@ -6,11 +6,9 @@ using HarmonyLib;
 
 namespace Mod98;
 
-/// <summary>Returns the behaviors a mod registered for its enemy id; vanilla ids keep the original switch.</summary>
 [HarmonyPatch(typeof(EnemyFactory), "GetEnemyBehaviors")]
 internal static class EnemyBehaviorPatch
 {
-    // A broken factory is called on every spawn, so the reason is reported once per enemy id.
     private static readonly HashSet<EnemyTypes> reportedFailures = new();
 
     [HarmonyPrefix]
@@ -23,7 +21,6 @@ internal static class EnemyBehaviorPatch
         return false;
     }
 
-    /// <summary>The game stores and extends this list, so every spawn needs its own copy.</summary>
     private static List<EnemyBehavior> Create(EnemyTypes enemyType, Func<IReadOnlyList<EnemyBehavior>> create)
     {
         try

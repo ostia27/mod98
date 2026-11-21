@@ -7,30 +7,21 @@ namespace Mod98;
 
 public static partial class Api
 {
-    /// <summary>Adds a <see cref="StatInjectionEffect"/> type to the pool an injection draws its stat effect from.</summary>
-    /// <returns>false if the type is null, is not a <c>StatInjectionEffect</c>, is abstract, or is already registered.</returns>
     public static bool RegisterStatInjection(Type effectType) =>
         RegisterInjection(nameof(RegisterStatInjection), effectType, EffectRegistry.InjectionSlot.Stat);
 
-    /// <summary>Generic form of <see cref="RegisterStatInjection(Type)"/>.</summary>
     public static bool RegisterStatInjection<T>() where T : StatInjectionEffect =>
         RegisterStatInjection(typeof(T));
 
-    /// <summary>Adds a <see cref="PositiveInjectionEffect"/> type to the pool an injection draws its bonus effect from.</summary>
-    /// <returns>false if the type is null, is not a <c>PositiveInjectionEffect</c>, is abstract, or is already registered.</returns>
     public static bool RegisterPositiveInjection(Type effectType) =>
         RegisterInjection(nameof(RegisterPositiveInjection), effectType, EffectRegistry.InjectionSlot.Positive);
 
-    /// <summary>Generic form of <see cref="RegisterPositiveInjection(Type)"/>.</summary>
     public static bool RegisterPositiveInjection<T>() where T : PositiveInjectionEffect =>
         RegisterPositiveInjection(typeof(T));
 
-    /// <summary>Adds a <see cref="NegativeInjectionEffect"/> type to the pool an injection draws its bonus effect from.</summary>
-    /// <returns>false if the type is null, is not a <c>NegativeInjectionEffect</c>, is abstract, or is already registered.</returns>
     public static bool RegisterNegativeInjection(Type effectType) =>
         RegisterInjection(nameof(RegisterNegativeInjection), effectType, EffectRegistry.InjectionSlot.Negative);
 
-    /// <summary>Generic form of <see cref="RegisterNegativeInjection(Type)"/>.</summary>
     public static bool RegisterNegativeInjection<T>() where T : NegativeInjectionEffect =>
         RegisterNegativeInjection(typeof(T));
 
@@ -54,8 +45,6 @@ public static partial class Api
         }
     }
 
-    /// <summary>Adds a <c>ChanceEffect_Positive</c> or <c>ChanceEffect_Negative</c> type to the pool a chance room draws from.</summary>
-    /// <returns>false if the type is null, is not of the matching base class, is abstract, is already registered, or the game has no effect list.</returns>
     public static bool RegisterChanceEffect(Type effectType, bool positive)
     {
         try
@@ -78,7 +67,6 @@ public static partial class Api
         }
     }
 
-    /// <summary>Generic form of <see cref="RegisterChanceEffect(Type, bool)"/>.</summary>
     public static bool RegisterChanceEffect<T>(bool positive) where T : ChanceEffect =>
         RegisterChanceEffect(typeof(T), positive);
 }

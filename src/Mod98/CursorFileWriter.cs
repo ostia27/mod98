@@ -4,7 +4,6 @@ using Microsoft.Xna.Framework;
 
 namespace Mod98;
 
-/// <summary>Writes a Windows .cur file so the desktop cursor matches the in-game icon.</summary>
 internal static class CursorFileWriter
 {
     private const int Size = 32;
@@ -35,24 +34,24 @@ internal static class CursorFileWriter
         using var stream = new MemoryStream(6 + 16 + imageSize);
         using var writer = new BinaryWriter(stream);
 
-        writer.Write((ushort)0);          // reserved
-        writer.Write((ushort)2);          // cursor
-        writer.Write((ushort)1);          // one image
+        writer.Write((ushort)0);
+        writer.Write((ushort)2);
+        writer.Write((ushort)1);
         writer.Write((byte)Size);
         writer.Write((byte)Size);
-        writer.Write((byte)0);            // colors in palette
-        writer.Write((byte)0);            // reserved
+        writer.Write((byte)0);
+        writer.Write((byte)0);
         writer.Write((ushort)Math.Clamp(originX, 0, Size - 1));
         writer.Write((ushort)Math.Clamp(originY, 0, Size - 1));
         writer.Write(imageSize);
-        writer.Write(22);                 // image offset
+        writer.Write(22);
 
-        writer.Write(40);                 // BITMAPINFOHEADER
+        writer.Write(40);
         writer.Write(Size);
-        writer.Write(Size * 2);           // XOR + AND
+        writer.Write(Size * 2);
         writer.Write((ushort)1);
         writer.Write((ushort)32);
-        writer.Write(0);                  // BI_RGB
+        writer.Write(0);
         writer.Write(xorSize + maskSize);
         writer.Write(0);
         writer.Write(0);

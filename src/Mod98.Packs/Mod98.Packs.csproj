@@ -34,10 +34,6 @@
       <HintPath>$(GameDir)\MonoGame.Framework.dll</HintPath>
       <Private>false</Private>
     </Reference>
-    <Reference Include="StbImageSharp">
-      <HintPath>$(GameDir)\StbImageSharp.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
     <ProjectReference Include="..\Mod98\Mod98.csproj">
       <Private>false</Private>
     </ProjectReference>

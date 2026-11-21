@@ -6,17 +6,14 @@ using DesktopSurvivors.Managers;
 
 namespace Mod98;
 
-/// <summary>Wave table behind <see cref="Api.RegisterWave"/>: validated waves grouped by the zone they belong to.</summary>
 internal static class WaveRegistry
 {
     private static readonly HashSet<string> ids = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Waves without a <see cref="WaveDefinition.ZoneId"/>, used by every zone.</summary>
     private static readonly List<WaveData> everyZone = new();
 
     private static readonly Dictionary<ZoneManager.ZoneIDs, List<WaveData>> byZone = new();
 
-    /// <summary>Validates the definition and copies its pool, spawn rate and count into a <c>WaveData</c>.</summary>
     internal static bool TryRegister(WaveDefinition? wave, out string error)
     {
         error = "";
@@ -45,7 +42,7 @@ internal static class WaveRegistry
             return false;
         }
 
-        List<EnemyTypes> pool = FilterEnemies(wave.EnemyPool);
+        List<EnemyTypes> pool = EnemyRegistry.FilterValid(wave.EnemyPool);
         if (pool.Count == 0)
         {
             error = $"wave '{wave.Id}': EnemyPool contains no valid EnemyTypes value";
@@ -80,7 +77,7 @@ internal static class WaveRegistry
         }
         else
         {
-            if (!TryResolveZone(wave.ZoneId, out ZoneManager.ZoneIDs zone))
+            if (!ZoneRegistry.TryResolve(wave.ZoneId, out ZoneManager.ZoneIDs zone))
             {
                 error = $"wave '{wave.Id}': ZoneId '{wave.ZoneId}' is neither a registered zone id nor a vanilla ZoneManager.ZoneIDs name";
                 return false;
@@ -96,7 +93,6 @@ internal static class WaveRegistry
         return true;
     }
 
-    /// <summary>Picks a registered wave for <paramref name="zone"/>; false leaves the wave the game generated alone.</summary>
     internal static bool TryPick(ZoneManager.ZoneIDs zone, out WaveData wave)
     {
         int shared = everyZone.Count;
@@ -109,31 +105,8 @@ internal static class WaveRegistry
             return false;
         }
 
-        // The game only reads WaveData.EnemyPool, so the registered list is handed out as is.
         int index = RandomManager.Range(total);
         wave = index < shared ? everyZone[index] : zoned![index - shared];
         return true;
-    }
-
-    /// <summary>Zone a mod zone id was given, else a vanilla zone name; case is ignored either way.</summary>
-    private static bool TryResolveZone(string zoneId, out ZoneManager.ZoneIDs zone) =>
-        ZoneRegistry.TryResolve(zoneId, out zone);
-
-    private static List<EnemyTypes> FilterEnemies(IReadOnlyList<EnemyTypes> enemies)
-    {
-        var result = new List<EnemyTypes>(enemies.Count);
-
-        foreach (EnemyTypes type in enemies)
-        {
-            if (!Enum.IsDefined(typeof(EnemyTypes), type) && !EnemyRegistry.IsRegistered(type))
-                continue;
-
-            if (result.Contains(type))
-                continue;
-
-            result.Add(type);
-        }
-
-        return result;
     }
 }

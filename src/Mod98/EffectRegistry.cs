@@ -7,10 +7,8 @@ using DesktopSurvivors98.Shared.Behaviors.Injections;
 
 namespace Mod98;
 
-/// <summary>Effect tables behind the <c>Register*Injection</c> and <see cref="Api.RegisterChanceEffect"/> methods.</summary>
 internal static class EffectRegistry
 {
-    /// <summary>The three type lists <see cref="InjectionData"/> draws an injection from.</summary>
     internal enum InjectionSlot
     {
         Stat,
@@ -28,11 +26,8 @@ internal static class EffectRegistry
     private static FieldInfo? negativeChanceList;
     private static bool chanceListsLookedUp;
 
-    /// <summary>Validates the type against the base class of the slot and appends it to the game's list.</summary>
     internal static bool TryRegisterInjection(Type? effectType, InjectionSlot slot, out string error)
     {
-        error = "";
-
         Type baseType = slot switch
         {
             InjectionSlot.Stat => typeof(StatInjectionEffect),
@@ -40,54 +35,58 @@ internal static class EffectRegistry
             _ => typeof(NegativeInjectionEffect),
         };
 
-        if (effectType is null)
-        {
-            error = "type is null";
+        if (!ValidateEffectType(effectType, baseType, requireParameterlessCtor: false, registeredInjections, out error))
             return false;
-        }
-
-        if (!baseType.IsAssignableFrom(effectType))
-        {
-            error = $"'{effectType.FullName}' is not a {baseType.Name}";
-            return false;
-        }
-
-        if (effectType.IsAbstract)
-        {
-            error = $"'{effectType.FullName}' is abstract, the game needs to create it";
-            return false;
-        }
-
-        if (registeredInjections.Contains(effectType))
-        {
-            error = $"'{effectType.FullName}' is already registered";
-            return false;
-        }
 
         switch (slot)
         {
             case InjectionSlot.Stat:
-                InjectionData.RegisterStatEffect(effectType);
+                InjectionData.RegisterStatEffect(effectType!);
                 break;
             case InjectionSlot.Positive:
-                InjectionData.RegisterPostitiveEffect(effectType);
+                InjectionData.RegisterPostitiveEffect(effectType!);
                 break;
             default:
-                InjectionData.RegisterNegativeEffect(effectType);
+                InjectionData.RegisterNegativeEffect(effectType!);
                 break;
         }
 
-        registeredInjections.Add(effectType);
+        registeredInjections.Add(effectType!);
         return true;
     }
 
-    /// <summary>Validates the type against the chance base class and appends it to the game's private list.</summary>
     internal static bool TryRegisterChanceEffect(Type? effectType, bool positive, out string error, out int poolSize)
     {
-        error = "";
         poolSize = 0;
 
         Type baseType = positive ? typeof(ChanceEffect_Positive) : typeof(ChanceEffect_Negative);
+
+        if (!ValidateEffectType(effectType, baseType, requireParameterlessCtor: true, registeredChanceEffects, out error))
+            return false;
+
+        if (!TryGetChanceList(positive, out List<Type>? list, out error))
+            return false;
+
+        if (list.Contains(effectType!))
+        {
+            error = $"'{effectType!.FullName}' is already registered";
+            return false;
+        }
+
+        list.Add(effectType!);
+        registeredChanceEffects.Add(effectType!);
+        poolSize = list.Count;
+        return true;
+    }
+
+    private static bool ValidateEffectType(
+        Type? effectType,
+        Type baseType,
+        bool requireParameterlessCtor,
+        HashSet<Type> registered,
+        out string error)
+    {
+        error = "";
 
         if (effectType is null)
         {
@@ -107,34 +106,21 @@ internal static class EffectRegistry
             return false;
         }
 
-        if (effectType.GetConstructor(Type.EmptyTypes) is null)
+        if (requireParameterlessCtor && effectType.GetConstructor(Type.EmptyTypes) is null)
         {
             error = $"'{effectType.FullName}' needs a public parameterless constructor";
             return false;
         }
 
-        if (registeredChanceEffects.Contains(effectType))
+        if (registered.Contains(effectType))
         {
             error = $"'{effectType.FullName}' is already registered";
             return false;
         }
 
-        if (!TryGetChanceList(positive, out List<Type>? list, out error))
-            return false;
-
-        if (list.Contains(effectType))
-        {
-            error = $"'{effectType.FullName}' is already registered";
-            return false;
-        }
-
-        list.Add(effectType);
-        registeredChanceEffects.Add(effectType);
-        poolSize = list.Count;
         return true;
     }
 
-    /// <summary>Reads the private list field once; a missing field is logged once and stays unusable.</summary>
     private static bool TryGetChanceList(bool positive, [NotNullWhen(true)] out List<Type>? list, out string error)
     {
         list = null;
@@ -162,7 +148,7 @@ internal static class EffectRegistry
 
         FieldInfo? field = positive ? positiveChanceList : negativeChanceList;
         if (field is null)
-            return false; // already logged once
+            return false;
 
         try
         {

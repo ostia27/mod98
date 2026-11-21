@@ -6,7 +6,6 @@ using HarmonyLib;
 
 namespace Mod98;
 
-/// <summary>Redirects <see cref="TrackPlayer.Load"/> to a registered OGG for the current zone.</summary>
 [HarmonyPatch(typeof(TrackPlayer), nameof(TrackPlayer.Load))]
 internal static class MusicPatch
 {

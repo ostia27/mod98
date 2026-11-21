@@ -4,7 +4,6 @@ using HarmonyLib;
 
 namespace Mod98;
 
-/// <summary>Hands the wave a mod registered for the current zone to <c>WaveManager</c>; without one the vanilla wave is kept.</summary>
 [HarmonyPatch(typeof(WaveManager), nameof(WaveManager.GetRandomWave))]
 internal static class WavePatch
 {

@@ -5,9 +5,6 @@ using Microsoft.Xna.Framework;
 
 namespace Mod98;
 
-/// <summary>
-/// Per-update hook: the game overrides <c>Game.Update</c>, so the seam is the non-virtual <c>Game.DoUpdate</c>.
-/// </summary>
 [HarmonyPatch]
 internal static class FramePatch
 {
@@ -29,7 +26,6 @@ internal static class FramePatch
         }
         catch (Exception)
         {
-            // The frame hook must not break the game loop.
         }
     }
 }

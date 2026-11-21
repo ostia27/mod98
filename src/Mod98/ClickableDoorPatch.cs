@@ -5,10 +5,6 @@ using HarmonyLib;
 
 namespace Mod98;
 
-/// <summary>
-/// <see cref="Clickable_Door.SetDoorType"/> picks the door rectangle from a switch over the vanilla zone, so a
-/// mod zone would get an empty source rectangle and an invisible door; a registered zone is redirected to its art zone.
-/// </summary>
 [HarmonyPatch(typeof(Clickable_Door), nameof(Clickable_Door.SetDoorType))]
 internal static class ClickableDoorPatch
 {

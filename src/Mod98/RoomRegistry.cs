@@ -6,14 +6,12 @@ using DesktopSurvivors.Managers;
 
 namespace Mod98;
 
-/// <summary>Room pool behind <see cref="Api.RegisterRoom"/>: validated room types grouped by mod zone.</summary>
 internal static class RoomRegistry
 {
     private static readonly HashSet<string> ids = new(StringComparer.OrdinalIgnoreCase);
 
     private static readonly Dictionary<ZoneManager.ZoneIDs, List<(RoomData.RoomType Type, int Weight)>> byZone = new();
 
-    /// <summary>Validates the definition and appends its type and weight to the zone list.</summary>
     internal static bool TryRegister(RoomDefinition? room, out string error)
     {
         error = "";
@@ -75,7 +73,6 @@ internal static class RoomRegistry
         return true;
     }
 
-    /// <summary>Draws a room type for <paramref name="zone"/>; false leaves the generated room type alone.</summary>
     internal static bool TryPick(ZoneManager.ZoneIDs zone, out RoomData.RoomType type)
     {
         if (!byZone.TryGetValue(zone, out List<(RoomData.RoomType Type, int Weight)>? pool))
@@ -112,11 +109,6 @@ internal static class RoomRegistry
         return true;
     }
 
-    /// <summary>
-    /// Fight rooms are fixed because the generator makes exactly <c>GetFightsOnFloor()</c> of them and the stairs
-    /// only appear once that many are cleared; the boss room carries the zone's character; Choice has no
-    /// <c>RoomData.GenerateRoom</c> case and no map icon.
-    /// </summary>
     private static bool IsPlaceable(RoomData.RoomType type, out string reason)
     {
         switch (type)

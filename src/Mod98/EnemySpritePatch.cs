@@ -9,7 +9,6 @@ using Microsoft.Xna.Framework.Graphics;
 
 namespace Mod98;
 
-/// <summary>Builds the four monster frames of a mod enemy; vanilla ids keep the original sprite setup.</summary>
 [HarmonyPatch(typeof(Enemy), "SetupSprite")]
 internal static class EnemySpritePatch
 {
@@ -29,12 +28,10 @@ internal static class EnemySpritePatch
                 ? SpriteID.Spr_Monsters_Outlined
                 : SpriteID.Spr_Monsters_Normal;
 
-            // Resolve the atlas first: the first call builds it and only then knows where mod cells start.
             Texture2D? texture = ResourceManager.GetSprite(atlas);
             if (texture is null)
                 return true;
 
-            // No pixels registered: frame 0 of the vanilla atlas, as for the first vanilla enemy.
             int x = 0;
             int y = 0;
             if (spriteIndex >= 0)
@@ -50,13 +47,11 @@ internal static class EnemySpritePatch
 
             sprite.Origin = new Vector2(cell / 2f, cell / 2f);
 
-            // HitFlash swaps the texture for the mask of this id and back.
             __instance.spriteID = atlas;
             return false;
         }
         catch (Exception)
         {
-            // Fall back to the vanilla sprite setup.
             return true;
         }
     }

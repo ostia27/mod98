@@ -12,10 +12,8 @@ public static partial class Api
 {
     private static string? dataDirectory;
 
-    /// <summary>Current player; null until the game creates it in <c>LoadContent</c>.</summary>
     public static Player? Player => TryGetPlayer(out Player? player) ? player : null;
 
-    /// <summary>Reads the current player; false when no player exists or the game call throws.</summary>
     public static bool TryGetPlayer([NotNullWhen(true)] out Player? player)
     {
         try
@@ -31,7 +29,6 @@ public static partial class Api
         }
     }
 
-    /// <summary>True while a round is running.</summary>
     public static bool IsRoundRunning
     {
         get
@@ -48,7 +45,6 @@ public static partial class Api
         }
     }
 
-    /// <summary>True if BepInEx loaded a plugin with this GUID.</summary>
     public static bool IsModLoaded(string guid)
     {
         try
@@ -62,7 +58,6 @@ public static partial class Api
         }
     }
 
-    /// <summary>Reads the player, run flag, health and currency in one pass; false if a game call throws.</summary>
     public static bool TryGetState(out GameState state)
     {
         try
@@ -88,7 +83,6 @@ public static partial class Api
         }
     }
 
-    /// <summary>Current health of the player, 0 outside a run.</summary>
     public static float Health
     {
         get
@@ -105,7 +99,6 @@ public static partial class Api
         }
     }
 
-    /// <summary>Maximum health of the player, 0 outside a run.</summary>
     public static float MaxHealth
     {
         get
@@ -122,7 +115,6 @@ public static partial class Api
         }
     }
 
-    /// <summary>Heals the player through <c>GameManager.AddHealth</c>, so the game clamps at the maximum and reports the change.</summary>
     public static void Heal(float amount)
     {
         try
@@ -141,7 +133,6 @@ public static partial class Api
         }
     }
 
-    /// <summary>Damages the player through <c>GameManager.LoseHealth</c>, so the game keeps its death handling.</summary>
     public static void Damage(float amount)
     {
         try
@@ -160,7 +151,6 @@ public static partial class Api
         }
     }
 
-    /// <summary>Currency the player holds, rounded to the nearest unit.</summary>
     public static int Currency
     {
         get
@@ -177,7 +167,6 @@ public static partial class Api
         }
     }
 
-    /// <summary>Adds currency through <c>GameManager.AddCurrency</c>, which also counts the run income and refreshes the HUD.</summary>
     public static void AddCurrency(int amount)
     {
         try
@@ -190,7 +179,6 @@ public static partial class Api
         }
     }
 
-    /// <summary>Folder under the game's app data that mods can write to, created on first access.</summary>
     public static string DataDirectory
     {
         get

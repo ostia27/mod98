@@ -2,8 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
-using DesktopSurvivor.Managers;
-using DesktopSurvivors.Behaviors.Weapons;
 using DesktopSurvivors.Core;
 using DesktopSurvivors.Items;
 using DesktopSurvivors.Managers;
@@ -12,7 +10,6 @@ using Microsoft.Xna.Framework;
 
 namespace Mod98;
 
-/// <summary>Cursor definitions and the CursorData objects the game reads.</summary>
 internal static class CursorRegistry
 {
     private const int FirstCursorId = 100;
@@ -20,7 +17,6 @@ internal static class CursorRegistry
 
     private static readonly List<CursorDefinition> definitions = new();
     private static readonly Dictionary<CursorManager.CursorType, CursorDefinition> byType = new();
-    private static readonly HashSet<CursorManager.CursorType> weaponWarned = new();
     private static readonly HashSet<string> reservedTitles = new(StringComparer.OrdinalIgnoreCase);
 
     private static int nextCursorId = FirstCursorId;
@@ -42,13 +38,6 @@ internal static class CursorRegistry
 
     internal static bool IsCustom(CursorManager.CursorType type) => byType.ContainsKey(type);
 
-    /// <summary>
-    /// Validates the definition, resolves its icon from <see cref="CursorDefinition.Pixels"/> or
-    /// <see cref="CursorDefinition.Texture"/>, and adds it under a fresh CursorType.
-    /// </summary>
-    /// <param name="cursor">Definition to register.</param>
-    /// <param name="owner">Assembly whose directory holds the texture; only needed when the texture is set.</param>
-    /// <param name="error">Reason of the rejection, empty on success.</param>
     internal static bool TryRegister(CursorDefinition? cursor, Assembly? owner, out string error)
     {
         error = "";
@@ -114,7 +103,6 @@ internal static class CursorRegistry
             return false;
         }
 
-
         int spriteIndex = IconAtlas.Register(SpriteID.Spr_UI_CursorIcons, pixels, IconAtlas.CursorCell, IconAtlas.CursorCell);
         if (spriteIndex < 0)
         {
@@ -127,21 +115,11 @@ internal static class CursorRegistry
         definitions.Add(cursor);
         byType[cursor.CursorType] = cursor;
 
-        // Pixels loaded from Texture are committed only now, and the .cur file is written after that.
         cursor.Pixels = pixels;
         CursorFileWriter.TryWrite(cursor.Title, pixels, cursor.OriginX, cursor.OriginY);
         return true;
     }
 
-    /// <summary>
-    /// Pixels from <see cref="CursorDefinition.Pixels"/>, or the 32x32 PNG at <see cref="CursorDefinition.Texture"/>
-    /// loaded relative to <paramref name="owner"/>. The definition is not modified here: a rejected registration
-    /// leaves it untouched.
-    /// </summary>
-    /// <param name="cursor">Definition whose icon is resolved.</param>
-    /// <param name="owner">Assembly whose directory holds the texture.</param>
-    /// <param name="pixels">Pixels the atlas and the .cur writer consume.</param>
-    /// <param name="error">Reason of the failure, empty on success.</param>
     private static bool TryResolvePixels(
         CursorDefinition cursor,
         Assembly? owner,
@@ -184,10 +162,8 @@ internal static class CursorRegistry
             return false;
         }
 
-        string texture = cursor.Texture!;
-        string path = Path.HasExtension(texture) ? texture : texture + ".png";
+        string path = Api.EnsureExtension(cursor.Texture!, ".png");
 
-        // LoadPixels resolves the path next to the owner DLL and logs a missing or undecodable file itself.
         Color[]? loaded = Api.LoadPixels(owner, path, out int width, out int height);
         if (loaded is null)
         {
@@ -221,9 +197,7 @@ internal static class CursorRegistry
             }
             catch (Exception)
             {
-                // The golden cursor page is optional; the cursor still works without an entry.
             }
-
         }
     }
 

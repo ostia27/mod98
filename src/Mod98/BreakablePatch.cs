@@ -5,11 +5,6 @@ using HarmonyLib;
 
 namespace Mod98;
 
-/// <summary>
-/// <c>Breakable.GetBreakableTypes</c> reads <c>GameManager.currentZone</c> instead of taking the zone as an
-/// argument, so a mod zone would get an empty list and every piece of furniture would fall back to a barrel;
-/// the zone is swapped for its art zone while the vanilla switch builds the list.
-/// </summary>
 [HarmonyPatch(typeof(Breakable), "GetBreakableTypes")]
 internal static class BreakablePatch
 {
@@ -30,7 +25,6 @@ internal static class BreakablePatch
         }
         catch (Exception)
         {
-            // Leave the zone untouched.
         }
     }
 
@@ -46,7 +40,6 @@ internal static class BreakablePatch
         }
         catch (Exception)
         {
-            // Restore the zone even if the generator threw.
         }
     }
 }
