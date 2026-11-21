@@ -5,10 +5,6 @@ using HarmonyLib;
 
 namespace Mod98;
 
-/// <summary>
-/// Draws the shop and chance rooms of a mod zone from its registered pool after the vanilla generator built the
-/// room graph; a zone without a pool keeps every generated room type, and fight, boss and start rooms never change.
-/// </summary>
 [HarmonyPatch(typeof(RoomManager), nameof(RoomManager.GenerateRooms))]
 internal static class RoomPatch
 {

@@ -9,17 +9,6 @@ using HarmonyLib;
 
 namespace Mod98;
 
-/// <summary>
-/// Removes save data left behind by deleted mods.
-///
-/// The game stores progress by <c>ItemIDs</c> and by item title, so an item whose mod is gone leaves
-/// entries in <c>save.dat</c> that the game cannot resolve, and the load fails with
-/// <c>KeyNotFoundException</c> in <c>HardwareUpgradeManager.LoadUpgrades</c> or
-/// <c>DiscoveryItemManager.LoadDiscoveries</c>.
-///
-/// Entries are dropped before the game reads them. The first cleanup of a run writes
-/// <c>save.dat.modcleanup.bak</c> when it does not exist yet, plus a timestamped copy.
-/// </summary>
 [HarmonyPatch]
 internal static class SaveSanitizer
 {
@@ -89,7 +78,6 @@ internal static class SaveSanitizer
         return stale.Count;
     }
 
-    /// <summary>True for a vanilla enum value or for an item (weapon, passive, drop) registered by a mod.</summary>
     private static bool IsKnownItem(string key)
     {
         if (!Enum.TryParse(key, out ItemIDs id))
@@ -102,8 +90,6 @@ internal static class SaveSanitizer
         if (state.IsRegisteredItem(id))
             return true;
 
-        // A registered item whose constructor threw has an unknown id; keeping numeric keys is cheaper
-        // than dropping the progress of a mod that is still installed.
         return state.HasUnresolvedItemIds;
     }
 
@@ -124,7 +110,6 @@ internal static class SaveSanitizer
             if (!File.Exists(path))
                 return;
 
-            // The first pre-cleanup copy is the reference; later removals must not overwrite it.
             string original = path + ".modcleanup.bak";
             if (!File.Exists(original))
                 File.Copy(path, original);

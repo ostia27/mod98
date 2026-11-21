@@ -5,7 +5,6 @@ using Microsoft.Xna.Framework.Audio;
 
 namespace Mod98;
 
-/// <summary>Sound counterpart of <see cref="AssetPatch"/>: serves a mod override by name, otherwise vanilla.</summary>
 [HarmonyPatch(typeof(ResourceManager), nameof(ResourceManager.GetSound))]
 internal static class SoundPatch
 {
@@ -22,7 +21,6 @@ internal static class SoundPatch
         }
         catch (Exception)
         {
-            // Keep the vanilla sound when a mod override throws.
         }
 
         return true;

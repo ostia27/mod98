@@ -5,10 +5,6 @@ using Microsoft.Xna.Framework.Graphics;
 
 namespace Mod98;
 
-/// <summary>
-/// Prefix on <see cref="ResourceManager.GetSprite"/>: serves a mod override by name, then the extended icon
-/// atlas through the postfix.
-/// </summary>
 [HarmonyPatch(typeof(ResourceManager), nameof(ResourceManager.GetSprite))]
 internal static class AssetPatch
 {
@@ -25,7 +21,6 @@ internal static class AssetPatch
         }
         catch (Exception)
         {
-            // Keep the vanilla sprite when a mod override throws.
         }
 
         return true;
@@ -40,7 +35,6 @@ internal static class AssetPatch
         }
         catch (Exception)
         {
-            // Keep the vanilla texture.
         }
     }
 }

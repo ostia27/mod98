@@ -5,12 +5,6 @@ using HarmonyLib;
 
 namespace Mod98;
 
-/// <summary>
-/// Adds the lore of every registered <see cref="ModWeapon"/> to the Library. The vanilla
-/// <see cref="LibraryItemManager.Initialize"/> rebuilds the dictionary from scratch, so the postfix runs after
-/// every call and re-adds the mod entries. Only the dictionary is touched here, never the menu: the Library menu
-/// is built later from the same dictionary.
-/// </summary>
 [HarmonyPatch(typeof(LibraryItemManager), nameof(LibraryItemManager.Initialize))]
 internal static class LibraryPatch
 {
@@ -27,7 +21,6 @@ internal static class LibraryPatch
         }
     }
 
-    /// <summary>Adds one unlocked entry per registered weapon with non-empty lore; existing keys win.</summary>
     private static void AddLoreItems()
     {
         Dictionary<Type, LibraryItem>? items = LibraryItemManager.LoreItems;
@@ -45,7 +38,6 @@ internal static class LibraryPatch
             if (string.IsNullOrEmpty(entry.Value.Text))
                 continue;
 
-            // Initialize may run again and another mod may have claimed the type already.
             if (items.ContainsKey(entry.Key))
                 continue;
 

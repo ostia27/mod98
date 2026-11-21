@@ -8,16 +8,10 @@ namespace Mod98;
 
 public static partial class Api
 {
-    /// <summary>Uses OGG files from the calling mod for a zone's explore and combat music.</summary>
-    /// <param name="zoneId">Id passed to <see cref="RegisterZone"/> or a vanilla <c>ZoneManager.ZoneIDs</c> name.</param>
-    /// <param name="explorePath">Path relative to the calling mod's DLL.</param>
-    /// <param name="combatPath">Combat track; null uses <paramref name="explorePath"/>.</param>
-    /// <returns>false when the zone id or a file is rejected.</returns>
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static bool RegisterZoneMusic(string zoneId, string explorePath, string? combatPath = null) =>
         RegisterZoneMusic(Assembly.GetCallingAssembly(), zoneId, explorePath, combatPath);
 
-    /// <summary>Zone-definition form of <see cref="RegisterZoneMusic(string, string, string?)"/>.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static bool RegisterZoneMusic(ZoneDefinition zone, string explorePath, string? combatPath = null)
     {

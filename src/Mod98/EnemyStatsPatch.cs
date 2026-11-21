@@ -3,7 +3,6 @@ using HarmonyLib;
 
 namespace Mod98;
 
-/// <summary>Returns the stats a mod registered for its enemy id; vanilla ids keep the original switch.</summary>
 [HarmonyPatch(typeof(EnemyFactory), nameof(EnemyFactory.GetEnemyStats))]
 internal static class EnemyStatsPatch
 {

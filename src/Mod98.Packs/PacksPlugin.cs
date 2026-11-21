@@ -13,6 +13,7 @@ using DesktopSurvivors98.Shared.Items;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Audio;
 using Mod98;
+using Path = System.IO.Path;
 
 namespace Mod98.Packs;
 
@@ -25,7 +26,7 @@ public sealed class PacksPlugin : BasePlugin
     public override void Load()
     {
         PacksLoader.LoadAll(Log);
-        Api.Events.GameReady += () => PacksLoader.ApplyTextures(Log);
+        Api.WhenGameReady(() => PacksLoader.ApplyTextures(Log));
     }
 }
 
@@ -64,19 +65,9 @@ internal static class PacksLoader
         public string StartingWeapon { get; set; } = "CDLauncher";
     }
 
-    private sealed class PendingSprite
-    {
-        public string Pack = "";
-        public SpriteID Sprite;
-        public string Path = "";
-    }
+    private readonly record struct PendingSprite(string Pack, SpriteID Sprite, string Path);
 
-    private sealed class PendingSound
-    {
-        public string Pack = "";
-        public SoundID Sound;
-        public string Path = "";
-    }
+    private readonly record struct PendingSound(string Pack, SoundID Sound, string Path);
 
     private static readonly List<PendingSprite> pendingSprites = new();
     private static readonly List<PendingSound> pendingSounds = new();
@@ -89,17 +80,17 @@ internal static class PacksLoader
         NumberHandling = JsonNumberHandling.AllowReadingFromString,
     };
 
-    /// <summary>Atlases Mod98 grows at runtime for mod icons; a pack replacing one would hide every mod icon.</summary>
     private static readonly HashSet<SpriteID> ExtendedAtlases = new()
     {
         SpriteID.Spr_UI_WeaponIcons,
         SpriteID.Spr_UI_PassiveIcons,
         SpriteID.Spr_UI_CursorIcons,
+        SpriteID.Spr_UI_ZoneIcons,
     };
 
     internal static void LoadAll(ManualLogSource log)
     {
-        string root = System.IO.Path.Combine(Paths.PluginPath, "Mod98Packs");
+        string root = Path.Combine(Paths.PluginPath, "Mod98Packs");
         if (!Directory.Exists(root))
         {
             log.LogInfo($"packs: no folder at {root}");
@@ -110,7 +101,7 @@ internal static class PacksLoader
 
         foreach (string directory in Directory.GetDirectories(root).OrderBy(path => path, StringComparer.OrdinalIgnoreCase))
         {
-            string manifestPath = System.IO.Path.Combine(directory, "pack.json");
+            string manifestPath = Path.Combine(directory, "pack.json");
             if (!File.Exists(manifestPath))
                 continue;
 
@@ -174,7 +165,7 @@ internal static class PacksLoader
                 }
 
                 Api.RegisterSprite(sprite.Sprite, texture);
-                log.LogInfo($"packs: '{sprite.Pack}' sprite {sprite.Sprite} <- {System.IO.Path.GetFileName(sprite.Path)}");
+                log.LogInfo($"packs: '{sprite.Pack}' sprite {sprite.Sprite} <- {Path.GetFileName(sprite.Path)}");
             }
             catch (Exception e)
             {
@@ -196,7 +187,7 @@ internal static class PacksLoader
                 }
 
                 Api.RegisterSound(sound.Sound, effect);
-                log.LogInfo($"packs: '{sound.Pack}' sound {sound.Sound} <- {System.IO.Path.GetFileName(sound.Path)}");
+                log.LogInfo($"packs: '{sound.Pack}' sound {sound.Sound} <- {Path.GetFileName(sound.Path)}");
             }
             catch (Exception e)
             {
@@ -215,9 +206,7 @@ internal static class PacksLoader
         int count = 0;
         foreach (KeyValuePair<string, string> entry in pack.Sprites)
         {
-            if (!IsEnumName(entry.Key) ||
-                !Enum.TryParse<SpriteID>(entry.Key, ignoreCase: true, out SpriteID sprite) ||
-                !Enum.IsDefined(typeof(SpriteID), sprite))
+            if (!TryParseEnumName(entry.Key, out SpriteID sprite))
             {
                 log.LogError($"packs: '{pack.Id}' sprite '{entry.Key}': not a SpriteID name, check the spelling; skipped");
                 continue;
@@ -234,7 +223,7 @@ internal static class PacksLoader
             try
             {
                 string path = ResolveFile(directory, entry.Value, ".png");
-                pendingSprites.Add(new PendingSprite { Pack = pack.Id, Sprite = sprite, Path = path });
+                pendingSprites.Add(new PendingSprite(pack.Id, sprite, path));
                 count++;
             }
             catch (Exception e)
@@ -254,9 +243,7 @@ internal static class PacksLoader
         int count = 0;
         foreach (KeyValuePair<string, string> entry in pack.Sounds)
         {
-            if (!IsEnumName(entry.Key) ||
-                !Enum.TryParse<SoundID>(entry.Key, ignoreCase: true, out SoundID sound) ||
-                !Enum.IsDefined(typeof(SoundID), sound))
+            if (!TryParseEnumName(entry.Key, out SoundID sound))
             {
                 log.LogError($"packs: '{pack.Id}' sound '{entry.Key}': not a SoundID name, check the spelling; skipped");
                 continue;
@@ -265,7 +252,7 @@ internal static class PacksLoader
             try
             {
                 string path = ResolveFile(directory, entry.Value, ".wav");
-                pendingSounds.Add(new PendingSound { Pack = pack.Id, Sound = sound, Path = path });
+                pendingSounds.Add(new PendingSound(pack.Id, sound, path));
                 count++;
             }
             catch (Exception e)
@@ -371,7 +358,6 @@ internal static class PacksLoader
 
     private static bool ValidateCursor(string pack, CursorEntry entry, ManualLogSource log)
     {
-        // "!(x > 0)" and "!(x >= 0)" reject NaN as well.
         if (!(entry.MaxHealth > 0f))
         {
             log.LogError($"packs: '{pack}' cursor '{entry.Title}': MaxHealth must be greater than 0, got {entry.MaxHealth}; skipped");
@@ -399,10 +385,6 @@ internal static class PacksLoader
         return true;
     }
 
-    /// <summary>
-    /// Resolves a manifest startingWeapon: a vanilla ItemIDs name first, then a weapon registered with Mod98.
-    /// Numeric strings reach the API lookup too, so a registered custom id is accepted.
-    /// </summary>
     private static bool TryResolveStartingWeapon(string? name, out ItemIDs weapon)
     {
         if (!string.IsNullOrWhiteSpace(name) &&
@@ -415,11 +397,15 @@ internal static class PacksLoader
         return Api.TryGetWeaponItemId(name ?? "", out weapon);
     }
 
-    /// <summary>Rejects blank and all-digit names; a number is never a SpriteID or SoundID name.</summary>
-    private static bool IsEnumName(string? name) =>
-        !string.IsNullOrWhiteSpace(name) && !name.Trim().All(char.IsDigit);
+    private static bool TryParseEnumName<TEnum>(string? name, out TEnum value) where TEnum : struct, Enum
+    {
+        value = default;
+        return !string.IsNullOrWhiteSpace(name) &&
+               !name.Trim().All(char.IsDigit) &&
+               Enum.TryParse(name, ignoreCase: true, out value) &&
+               Enum.IsDefined(value);
+    }
 
-    /// <summary>STJ reports 0-based line and byte position; log them 1-based as editors count them.</summary>
     private static string DescribeJsonError(JsonException e)
     {
         string path = string.IsNullOrEmpty(e.Path) ? "$" : e.Path;
@@ -434,14 +420,14 @@ internal static class PacksLoader
         if (string.IsNullOrWhiteSpace(relative))
             throw new InvalidOperationException("empty file path");
 
-        string root = System.IO.Path.GetFullPath(directory);
-        string full = System.IO.Path.GetFullPath(System.IO.Path.Combine(root, relative));
-        string prefix = root.TrimEnd(System.IO.Path.DirectorySeparatorChar) + System.IO.Path.DirectorySeparatorChar;
+        string root = Path.GetFullPath(directory);
+        string full = Path.GetFullPath(Path.Combine(root, relative));
+        string prefix = root.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
 
         if (!full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException($"path escapes the pack folder: {relative}");
 
-        if (!string.Equals(System.IO.Path.GetExtension(full), extension, StringComparison.OrdinalIgnoreCase))
+        if (!string.Equals(Path.GetExtension(full), extension, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException($"expected {extension}: {relative}");
 
         if (!File.Exists(full))
