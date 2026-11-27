@@ -1,12 +1,14 @@
 using System;
 using System.Collections.Generic;
+using DesktopSurvivors.Behaviors.Enemies;
+using DesktopSurvivors.Behaviors.Projectile;
 using DesktopSurvivors.Behaviors.Weapons;
+using DesktopSurvivors.DesktopSurvivors.Managers;
 using DesktopSurvivors.Items.Passives;
 using DesktopSurvivors.Managers;
 
 namespace Mod98;
 
-/// <summary>Subscribers of one event, dispatched from a cached array.</summary>
 internal sealed class ManagedEvent<T> where T : Delegate
 {
     private const int FailuresBeforeDisable = 5;
@@ -37,34 +39,15 @@ internal sealed class ManagedEvent<T> where T : Delegate
         return true;
     }
 
-    /// <summary>Runs every handler; a handler that throws is logged and dropped after 5 consecutive failures.</summary>
-    internal void Raise(Action<T> invoke)
-    {
-        if (!HasHandlers)
-            return;
+    internal void Raise(Action<T> invoke) =>
+        Raise(invoke, static (handler, call) => call(handler));
 
-        T[] cached = snapshot ?? (snapshot = handlers.ToArray());
-        foreach (T handler in cached)
-        {
-            try
-            {
-                invoke(handler);
-                failures.Remove(handler);
-            }
-            catch (Exception e)
-            {
-                Fail(handler, e);
-            }
-        }
-    }
-
-    /// <summary>Argument-carrying overload; the static lambda needs no closure for the payload.</summary>
     internal void Raise<TArg>(TArg arg, Action<T, TArg> invoke)
     {
         if (!HasHandlers)
             return;
 
-        T[] cached = snapshot ?? (snapshot = handlers.ToArray());
+        T[] cached = snapshot ??= handlers.ToArray();
         foreach (T handler in cached)
         {
             try
@@ -93,7 +76,6 @@ internal sealed class ManagedEvent<T> where T : Delegate
 
     private void Disable(T handler)
     {
-        failures.Remove(handler);
         Remove(handler);
         Mod98Plugin.LogError(
             $"event {name}: {Describe(handler)} disabled after {FailuresBeforeDisable} consecutive failures");
@@ -105,93 +87,132 @@ internal sealed class ManagedEvent<T> where T : Delegate
             : $"{handler.Method.DeclaringType.FullName}.{handler.Method.Name}";
 }
 
-/// <summary>Game events re-published to mods.</summary>
-/// <remarks>
-/// Handlers run synchronously on the game thread, each in its own try/catch, so one failing handler does not
-/// affect the game or the others.
-/// </remarks>
 public sealed class Events
 {
     private readonly ManagedEvent<Action> enemyKilled = new(nameof(EnemyKilled));
+    private readonly ManagedEvent<Action<Enemy, Weapon?, Projectile?>> enemyDied = new(nameof(EnemyDied));
+    private readonly ManagedEvent<Action<EnemyDamageContext>> beforeEnemyDamaged = new(nameof(BeforeEnemyDamaged));
+    private readonly ManagedEvent<Action<PlayerDamageContext>> beforePlayerDamaged = new(nameof(BeforePlayerDamaged));
     private readonly ManagedEvent<Action<Weapon>> weaponAcquired = new(nameof(WeaponAcquired));
     private readonly ManagedEvent<Action<PassiveItem, int>> passiveAcquired = new(nameof(PassiveAcquired));
     private readonly ManagedEvent<Action> leveledUp = new(nameof(LeveledUp));
     private readonly ManagedEvent<Action> waveChanged = new(nameof(WaveChanged));
     private readonly ManagedEvent<Action> healthChanged = new(nameof(HealthChanged));
+    private readonly ManagedEvent<Action<ZoneManager.ZoneIDs, ZoneManager.GameMode>> runStarted = new(nameof(RunStarted));
+    private readonly ManagedEvent<Action> runEnded = new(nameof(RunEnded));
+    private readonly ManagedEvent<Action<int>> floorChanged = new(nameof(FloorChanged));
+    private readonly ManagedEvent<Action<RoomData>> roomEntered = new(nameof(RoomEntered));
+    private readonly ManagedEvent<Action<RoomData>> roomCleared = new(nameof(RoomCleared));
     private readonly ManagedEvent<Action> frameUpdate = new(nameof(FrameUpdate));
     private readonly ManagedEvent<Action> gameReady = new(nameof(GameReady));
 
     private bool hooked;
-
     private int lastKillCount;
-
-    /// <summary>Set once the null payload raised by <c>GameManager.Reset</c> has been reported for that event.</summary>
     private bool reportedNullWeapon;
     private bool reportedNullPassive;
 
-    /// <summary>True after the first frame raised <see cref="GameReady"/>; late subscribers can check it.</summary>
     public bool IsGameReady { get; private set; }
 
-    /// <summary>Raised when an enemy dies.</summary>
     public event Action? EnemyKilled
     {
         add { if (value is not null) enemyKilled.Add(value); }
         remove { if (value is not null) enemyKilled.Remove(value); }
     }
 
-    /// <summary>Raised when the player picks up a weapon.</summary>
+    public event Action<Enemy, Weapon?, Projectile?>? EnemyDied
+    {
+        add { if (value is not null) enemyDied.Add(value); }
+        remove { if (value is not null) enemyDied.Remove(value); }
+    }
+
+    public event Action<EnemyDamageContext>? BeforeEnemyDamaged
+    {
+        add { if (value is not null) beforeEnemyDamaged.Add(value); }
+        remove { if (value is not null) beforeEnemyDamaged.Remove(value); }
+    }
+
+    public event Action<PlayerDamageContext>? BeforePlayerDamaged
+    {
+        add { if (value is not null) beforePlayerDamaged.Add(value); }
+        remove { if (value is not null) beforePlayerDamaged.Remove(value); }
+    }
+
     public event Action<Weapon>? WeaponAcquired
     {
         add { if (value is not null) weaponAcquired.Add(value); }
         remove { if (value is not null) weaponAcquired.Remove(value); }
     }
 
-    /// <summary>Raised when the player picks up a passive item; the int is its index in the passive list.</summary>
     public event Action<PassiveItem, int>? PassiveAcquired
     {
         add { if (value is not null) passiveAcquired.Add(value); }
         remove { if (value is not null) passiveAcquired.Remove(value); }
     }
 
-    /// <summary>Raised when the player levels up.</summary>
     public event Action? LeveledUp
     {
         add { if (value is not null) leveledUp.Add(value); }
         remove { if (value is not null) leveledUp.Remove(value); }
     }
 
-    /// <summary>Raised when the wave changes.</summary>
     public event Action? WaveChanged
     {
         add { if (value is not null) waveChanged.Add(value); }
         remove { if (value is not null) waveChanged.Remove(value); }
     }
 
-    /// <summary>Raised when the player's health changes.</summary>
     public event Action? HealthChanged
     {
         add { if (value is not null) healthChanged.Add(value); }
         remove { if (value is not null) healthChanged.Remove(value); }
     }
 
-    /// <summary>Raised every frame, before <see cref="GameReady"/> on the first one.</summary>
+    public event Action<ZoneManager.ZoneIDs, ZoneManager.GameMode>? RunStarted
+    {
+        add { if (value is not null) runStarted.Add(value); }
+        remove { if (value is not null) runStarted.Remove(value); }
+    }
+
+    public event Action? RunEnded
+    {
+        add { if (value is not null) runEnded.Add(value); }
+        remove { if (value is not null) runEnded.Remove(value); }
+    }
+
+    public event Action<int>? FloorChanged
+    {
+        add { if (value is not null) floorChanged.Add(value); }
+        remove { if (value is not null) floorChanged.Remove(value); }
+    }
+
+    public event Action<RoomData>? RoomEntered
+    {
+        add { if (value is not null) roomEntered.Add(value); }
+        remove { if (value is not null) roomEntered.Remove(value); }
+    }
+
+    public event Action<RoomData>? RoomCleared
+    {
+        add { if (value is not null) roomCleared.Add(value); }
+        remove { if (value is not null) roomCleared.Remove(value); }
+    }
+
     public event Action? FrameUpdate
     {
         add { if (value is not null) frameUpdate.Add(value); }
         remove { if (value is not null) frameUpdate.Remove(value); }
     }
 
-    /// <summary>Raised once, on the first frame after the game starts updating.</summary>
     public event Action? GameReady
     {
         add { if (value is not null) gameReady.Add(value); }
         remove { if (value is not null) gameReady.Remove(value); }
     }
 
-    /// <summary>
-    /// The game raises <c>EventManager.OnEnemyKilled</c> both when a kill increments the counter and when
-    /// <c>GameManager.ResetKills</c> clears it, so the kill count tells a real death from a reset.
-    /// </summary>
+    internal bool HasBeforeEnemyDamagedHandlers => beforeEnemyDamaged.HasHandlers;
+
+    internal bool HasBeforePlayerDamagedHandlers => beforePlayerDamaged.HasHandlers;
+
     internal void OnGameEnemyKilled()
     {
         int count;
@@ -209,7 +230,7 @@ public sealed class Events
 
         if (count <= lastKillCount)
         {
-            lastKillCount = count; // a reset, or a duplicate raise
+            lastKillCount = count;
             return;
         }
 
@@ -217,7 +238,6 @@ public sealed class Events
         enemyKilled.Raise(static handler => handler());
     }
 
-    /// <summary>GameManager.Reset raises the game event with a null weapon; that is not an acquisition.</summary>
     internal void OnGameWeaponAcquired(Weapon weapon)
     {
         if (weapon is null)
@@ -229,7 +249,6 @@ public sealed class Events
         weaponAcquired.Raise(weapon, static (handler, acquired) => handler(acquired));
     }
 
-    /// <summary>GameManager.Reset raises the game event with a null passive; that is not an acquisition.</summary>
     internal void OnGamePassiveAcquired(PassiveItem passive, int passiveIndex)
     {
         if (passive is null)
@@ -241,7 +260,6 @@ public sealed class Events
         passiveAcquired.Raise((passive, passiveIndex), static (handler, args) => handler(args.passive, args.passiveIndex));
     }
 
-    /// <summary>Logs the first null payload only: Reset runs on every new game, so per-call logging would spam.</summary>
     private static void ReportNullPayload(ref bool reported, string eventName)
     {
         if (reported)
@@ -257,6 +275,29 @@ public sealed class Events
 
     internal void OnGameHealthChanged() => healthChanged.Raise(static handler => handler());
 
+    internal void RaiseEnemyDied(Enemy enemy, Weapon? weapon, Projectile? projectile) =>
+        enemyDied.Raise((enemy, weapon, projectile), static (handler, args) => handler(args.enemy, args.weapon, args.projectile));
+
+    internal void RaiseBeforeEnemyDamaged(EnemyDamageContext context) =>
+        beforeEnemyDamaged.Raise(context, static (handler, ctx) => handler(ctx));
+
+    internal void RaiseBeforePlayerDamaged(PlayerDamageContext context) =>
+        beforePlayerDamaged.Raise(context, static (handler, ctx) => handler(ctx));
+
+    internal void RaiseRunStarted(ZoneManager.ZoneIDs zone, ZoneManager.GameMode mode) =>
+        runStarted.Raise((zone, mode), static (handler, args) => handler(args.zone, args.mode));
+
+    internal void RaiseRunEnded() => runEnded.Raise(static handler => handler());
+
+    internal void RaiseFloorChanged(int floor) =>
+        floorChanged.Raise(floor, static (handler, f) => handler(f));
+
+    internal void RaiseRoomEntered(RoomData room) =>
+        roomEntered.Raise(room, static (handler, r) => handler(r));
+
+    internal void RaiseRoomCleared(RoomData room) =>
+        roomCleared.Raise(room, static (handler, r) => handler(r));
+
     internal void RaiseFrameUpdate() => frameUpdate.Raise(static handler => handler());
 
     internal void RaiseGameReady()
@@ -265,7 +306,6 @@ public sealed class Events
         gameReady.Raise(static handler => handler());
     }
 
-    /// <summary>Subscribes this facade to <see cref="EventManager"/> once per process.</summary>
     internal void HookGame()
     {
         if (hooked)
