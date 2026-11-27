@@ -10,27 +10,16 @@ using Microsoft.Xna.Framework;
 
 namespace Mod98;
 
-/// <summary>
-/// Assigns the item id, the icon slot or the drop sprite of a <see cref="ModWeapon"/>, <see cref="ModPassive"/> or
-/// <see cref="ModItemDrop"/>. The id is a hash of the owning assembly and the type name rather than a load-order
-/// counter, so it is stable across sessions; weapons, passives and drops share one id space, so a type never takes
-/// the id of another mod item, of a reserved id or of a vanilla item.
-/// </summary>
 internal static class ModItemRegistry
 {
-    /// <summary>First id handed out automatically; above the 9000 range of <see cref="Api.ReserveItemId()"/>.</summary>
     internal const int FirstAutoItemId = 10000;
 
-    /// <summary>Last id handed out automatically.</summary>
     internal const int LastAutoItemId = 1_000_000;
 
-    /// <summary>Vanilla 48x48 item cell of <c>Spr_Common_Items</c> a drop without a texture falls back to.</summary>
     internal static readonly Rectangle DefaultDropRect = new(0, 0, 48, 48);
 
-    /// <summary>Atlas mod drop icons are appended to: 32x32 cells, the same extension path passive icons use.</summary>
     private const SpriteID DropAtlas = SpriteID.Spr_UI_PassiveIcons;
 
-    /// <summary>Edge of one drop icon cell, equal to the passive icon cell the atlas is laid out in.</summary>
     private const int DropCell = IconAtlas.PassiveCell;
 
     private const int AutoItemIdCount = LastAutoItemId - FirstAutoItemId + 1;
@@ -39,62 +28,31 @@ internal static class ModItemRegistry
     private const uint FnvPrime = 16777619;
 
     private static readonly Dictionary<Type, ItemIDs> ItemIds = new();
+    private static readonly HashSet<int> ClaimedItemIds = new();
     private static readonly Dictionary<Type, int> WeaponIconSlots = new();
     private static readonly Dictionary<Type, int> PassiveIconSlots = new();
     private static readonly Dictionary<Type, DropSprite> DropSprites = new();
 
-    /// <summary>Library text of every registered weapon type, consumed by <see cref="LibraryPatch"/>.</summary>
     private static readonly Dictionary<Type, (string Title, string Text)> LoreEntries = new();
 
-    /// <summary>Library title and text of the registered weapon types; empty text means no entry.</summary>
     internal static IReadOnlyDictionary<Type, (string Title, string Text)> LoreItems => LoreEntries;
 
-    /// <summary>Atlas and rectangle a registered drop is drawn from.</summary>
-    internal readonly struct DropSprite
+    internal readonly record struct DropSprite(SpriteID Atlas, Rectangle Rect, int IconSlot)
     {
-        private DropSprite(SpriteID atlas, Rectangle rect, int iconSlot)
-        {
-            Atlas = atlas;
-            Rect = rect;
-            IconSlot = iconSlot;
-        }
-
-        /// <summary>Atlas the rectangle belongs to.</summary>
-        internal SpriteID Atlas { get; }
-
-        /// <summary>Source rectangle inside <see cref="Atlas"/>.</summary>
-        internal Rectangle Rect { get; }
-
-        /// <summary>Cell of <see cref="DropAtlas"/>, or -1 when the vanilla cell is used.</summary>
-        internal int IconSlot { get; }
-
-        /// <summary>Shared item atlas and the vanilla cell used when the drop has no usable texture.</summary>
         internal static DropSprite Vanilla() => new(SpriteID.Spr_Common_Items, DefaultDropRect, -1);
 
-        /// <summary>Cell of the extended passive atlas holding the mod icon.</summary>
         internal static DropSprite Custom(int iconSlot) =>
             new(DropAtlas, new Rectangle(iconSlot * DropCell, 0, DropCell, DropCell), iconSlot);
     }
 
-    /// <summary>
-    /// Texture path of a type relative to its mod DLL: <c>&lt;namespace with slashes&gt;/&lt;class name&gt;.png</c>,
-    /// with <c>.png</c> appended when the path has no extension.
-    /// </summary>
     internal static string DefaultTexturePath(Type type)
     {
         string name = type.Name;
         string path = string.IsNullOrEmpty(type.Namespace) ? name : type.Namespace.Replace('.', '/') + "/" + name;
 
-        return Path.HasExtension(path) ? path : path + ".png";
+        return Api.EnsureExtension(path, ".png");
     }
 
-    /// <summary>Reserves the icon and the deterministic item id of one weapon type; all or nothing.</summary>
-    /// <param name="type">Concrete <see cref="ModWeapon"/> type.</param>
-    /// <param name="owner">Assembly the weapon and its texture belong to.</param>
-    /// <param name="texturePath">36x36 icon relative to <paramref name="owner"/>.</param>
-    /// <param name="loreTitle">Library title; null or empty is stored as an empty string.</param>
-    /// <param name="lore">Library text; empty means <see cref="LibraryPatch"/> adds no entry.</param>
-    /// <returns>false when the type was registered before, the texture is unusable, or the atlas is already built.</returns>
     internal static bool RegisterWeapon(
         Type type,
         Assembly owner,
@@ -102,36 +60,9 @@ internal static class ModItemRegistry
         string? loreTitle = null,
         string? lore = null)
     {
-        if (!TryValidate(type, owner, "weapon", texturePath, out string path))
+        if (!TryRegisterIconItem(type, owner, "weapon", texturePath, Api.RegisterWeaponIcon, out ItemIDs itemId, out int slot, out string path))
             return false;
 
-        ItemIDs itemId;
-        try
-        {
-            itemId = AllocateItemId(type, owner);
-        }
-        catch (Exception e)
-        {
-            Mod98Plugin.LogError($"{nameof(ModItemRegistry)}: weapon '{type.FullName}': {e.Message}");
-            return false;
-        }
-
-        Color[]? pixels = Api.LoadPixels(owner, path, out int width, out int height);
-        if (pixels is null)
-        {
-            Mod98Plugin.LogError($"{nameof(ModItemRegistry)}: weapon '{type.FullName}': texture '{path}' could not be loaded");
-            return false;
-        }
-
-        // The overload with explicit dimensions rejects anything that is not 36x36.
-        int slot = Api.RegisterWeaponIcon(pixels, width, height);
-        if (slot < 0)
-        {
-            Mod98Plugin.LogError($"{nameof(ModItemRegistry)}: weapon '{type.FullName}': icon '{path}' was rejected");
-            return false;
-        }
-
-        ItemIds[type] = itemId;
         WeaponIconSlots[type] = slot;
         LoreEntries[type] = (loreTitle ?? string.Empty, lore ?? string.Empty);
 
@@ -141,77 +72,65 @@ internal static class ModItemRegistry
         return true;
     }
 
-    /// <summary>Reserves the 32x32 icon and the deterministic item id of one passive type; all or nothing.</summary>
-    /// <param name="type">Concrete <see cref="ModPassive"/> type.</param>
-    /// <param name="owner">Assembly the passive and its texture belong to.</param>
-    /// <param name="texturePath">32x32 icon relative to <paramref name="owner"/>.</param>
-    /// <returns>false when the type was registered before, the texture is unusable, or the atlas is already built.</returns>
     internal static bool RegisterPassive(Type type, Assembly owner, string texturePath)
     {
-        if (!TryValidate(type, owner, "passive", texturePath, out string path))
+        if (!TryRegisterIconItem(type, owner, "passive", texturePath, Api.RegisterPassiveIcon, out ItemIDs itemId, out int slot, out string path))
             return false;
 
-        ItemIDs itemId;
-        try
-        {
-            itemId = AllocateItemId(type, owner);
-        }
-        catch (Exception e)
-        {
-            Mod98Plugin.LogError($"{nameof(ModItemRegistry)}: passive '{type.FullName}': {e.Message}");
-            return false;
-        }
-
-        Color[]? pixels = Api.LoadPixels(owner, path, out int width, out int height);
-        if (pixels is null)
-        {
-            Mod98Plugin.LogError($"{nameof(ModItemRegistry)}: passive '{type.FullName}': texture '{path}' could not be loaded");
-            return false;
-        }
-
-        // The overload with explicit dimensions rejects anything that is not 32x32.
-        int slot = Api.RegisterPassiveIcon(pixels, width, height);
-        if (slot < 0)
-        {
-            Mod98Plugin.LogError($"{nameof(ModItemRegistry)}: passive '{type.FullName}': icon '{path}' was rejected");
-            return false;
-        }
-
-        ItemIds[type] = itemId;
         PassiveIconSlots[type] = slot;
 
         Mod98Plugin.LogInfo($"mod passive '{type.FullName}': item id {(int)itemId}, icon slot {slot}, texture '{path}'");
         return true;
     }
 
-    /// <summary>
-    /// Reserves the deterministic item id of one drop type and its 32x32 icon when the texture exists. A drop without
-    /// a usable texture keeps the vanilla <see cref="DefaultDropRect"/> cell instead of failing, because its in-world
-    /// sprite is created by the mod while this sprite pair only feeds the Discovery entry.
-    /// </summary>
-    /// <param name="type">Concrete <see cref="ModItemDrop"/> type.</param>
-    /// <param name="owner">Assembly the drop and its texture belong to.</param>
-    /// <param name="texturePath">Optional 32x32 icon relative to <paramref name="owner"/>; empty means vanilla art.</param>
-    /// <returns>false when the type was registered before or no item id could be allocated.</returns>
+    private static bool TryRegisterIconItem(
+        Type type,
+        Assembly owner,
+        string kind,
+        string texturePath,
+        Func<Color[], int, int, int> registerIcon,
+        out ItemIDs itemId,
+        out int slot,
+        out string path)
+    {
+        itemId = default;
+        slot = -1;
+
+        if (!TryValidate(type, owner, kind, texturePath, out path))
+            return false;
+
+        if (!TryAllocateItemId(type, owner, kind, out itemId))
+            return false;
+
+        Color[]? pixels = Api.LoadPixels(owner, path, out int width, out int height);
+        if (pixels is null)
+        {
+            Mod98Plugin.LogError($"{nameof(ModItemRegistry)}: {kind} '{type.FullName}': texture '{path}' could not be loaded");
+            return false;
+        }
+
+        slot = registerIcon(pixels, width, height);
+        if (slot < 0)
+        {
+            Mod98Plugin.LogError($"{nameof(ModItemRegistry)}: {kind} '{type.FullName}': icon '{path}' was rejected");
+            return false;
+        }
+
+        RecordItemId(type, itemId);
+        return true;
+    }
+
     internal static bool RegisterItemDrop(Type type, Assembly owner, string texturePath)
     {
         if (!TryValidate(type, owner, "item drop", texturePath: null, out _))
             return false;
 
-        ItemIDs itemId;
-        try
-        {
-            itemId = AllocateItemId(type, owner);
-        }
-        catch (Exception e)
-        {
-            Mod98Plugin.LogError($"{nameof(ModItemRegistry)}: item drop '{type.FullName}': {e.Message}");
+        if (!TryAllocateItemId(type, owner, "item drop", out ItemIDs itemId))
             return false;
-        }
 
         DropSprite sprite = LoadDropSprite(type, owner, texturePath);
 
-        ItemIds[type] = itemId;
+        RecordItemId(type, itemId);
         DropSprites[type] = sprite;
 
         Mod98Plugin.LogInfo(sprite.IconSlot >= 0
@@ -220,8 +139,6 @@ internal static class ModItemRegistry
         return true;
     }
 
-    /// <summary>Item id assigned to a registered weapon, passive or drop type.</summary>
-    /// <exception cref="InvalidOperationException">The type was not registered through one of the <c>RegisterMod</c> paths.</exception>
     internal static ItemIDs ItemId(Type type)
     {
         if (ItemIds.TryGetValue(type, out ItemIDs id))
@@ -231,8 +148,6 @@ internal static class ModItemRegistry
             $"'{type.FullName}' has no item id; register it with Api.RegisterWeapon/RegisterPassive/RegisterItemDrop<T>()");
     }
 
-    /// <summary>Atlas column assigned to a registered weapon type.</summary>
-    /// <exception cref="InvalidOperationException">The type was not registered through <see cref="Api.RegisterWeapon(Type)"/>.</exception>
     internal static int WeaponIconSlot(Type type)
     {
         if (WeaponIconSlots.TryGetValue(type, out int slot))
@@ -242,8 +157,6 @@ internal static class ModItemRegistry
             $"weapon '{type.FullName}' has no icon slot; register it with {nameof(Api.RegisterWeapon)}<T>()");
     }
 
-    /// <summary>Atlas column assigned to a registered passive type.</summary>
-    /// <exception cref="InvalidOperationException">The type was not registered through <see cref="Api.RegisterPassive(Type)"/>.</exception>
     internal static int PassiveIconSlot(Type type)
     {
         if (PassiveIconSlots.TryGetValue(type, out int slot))
@@ -253,8 +166,6 @@ internal static class ModItemRegistry
             $"passive '{type.FullName}' has no icon slot; register it with {nameof(Api.RegisterPassive)}<T>()");
     }
 
-    /// <summary>Atlas and rectangle assigned to a registered drop type.</summary>
-    /// <exception cref="InvalidOperationException">The type was not registered through <see cref="Api.RegisterItemDrop(Type)"/>.</exception>
     internal static DropSprite DropSpriteFor(Type type)
     {
         if (DropSprites.TryGetValue(type, out DropSprite sprite))
@@ -264,8 +175,9 @@ internal static class ModItemRegistry
             $"item drop '{type.FullName}' has no sprite; register it with {nameof(Api.RegisterItemDrop)}<T>()");
     }
 
-    /// <summary>True when a type already went through one of the register paths.</summary>
     internal static bool IsRegistered(Type type) => ItemIds.ContainsKey(type);
+
+    internal static bool TryGetItemId(Type type, out ItemIDs id) => ItemIds.TryGetValue(type, out id);
 
     private static bool TryValidate(
         Type? type,
@@ -303,14 +215,10 @@ internal static class ModItemRegistry
             return false;
         }
 
-        path = PngPath(texturePath);
+        path = Api.EnsureExtension(texturePath, ".png");
         return true;
     }
 
-    /// <summary>
-    /// Appends the drop icon to the passive atlas when the file exists. A missing texture is not an error: the drop
-    /// then keeps the vanilla cell, and its in-world sprite is the mod's own business anyway.
-    /// </summary>
     private static DropSprite LoadDropSprite(Type type, Assembly owner, string texturePath)
     {
         if (string.IsNullOrWhiteSpace(texturePath))
@@ -321,7 +229,7 @@ internal static class ModItemRegistry
             return DropSprite.Vanilla();
         }
 
-        string path = PngPath(texturePath);
+        string path = Api.EnsureExtension(texturePath, ".png");
 
         if (!Api.AssetExists(owner, path))
         {
@@ -350,14 +258,27 @@ internal static class ModItemRegistry
         return DropSprite.Custom(slot);
     }
 
-    /// <summary>Appends <c>.png</c> to a texture path that has no extension.</summary>
-    private static string PngPath(string texturePath) =>
-        Path.HasExtension(texturePath) ? texturePath : texturePath + ".png";
+    private static void RecordItemId(Type type, ItemIDs itemId)
+    {
+        ItemIds[type] = itemId;
+        ClaimedItemIds.Add((int)itemId);
+    }
 
-    /// <summary>
-    /// FNV-1a of the mod assembly name and the full type name, mapped into
-    /// <see cref="FirstAutoItemId"/>..<see cref="LastAutoItemId"/>; collisions probe forward by one.
-    /// </summary>
+    private static bool TryAllocateItemId(Type type, Assembly owner, string kind, out ItemIDs itemId)
+    {
+        try
+        {
+            itemId = AllocateItemId(type, owner);
+            return true;
+        }
+        catch (Exception e)
+        {
+            Mod98Plugin.LogError($"{nameof(ModItemRegistry)}: {kind} '{type.FullName}': {e.Message}");
+            itemId = default;
+            return false;
+        }
+    }
+
     private static ItemIDs AllocateItemId(Type type, Assembly owner)
     {
         string ownerName = owner.GetName().Name ?? "<unknown>";
@@ -371,19 +292,18 @@ internal static class ModItemRegistry
             if (!IsItemIdTaken(raw))
                 return (ItemIDs)raw;
 
-            Mod98Plugin.LogWarning(
-                $"'{type.FullName}': item id {raw} is already taken, probing {(raw == LastAutoItemId ? FirstAutoItemId : raw + 1)}");
-            raw = raw == LastAutoItemId ? FirstAutoItemId : raw + 1;
+            int next = raw == LastAutoItemId ? FirstAutoItemId : raw + 1;
+            Mod98Plugin.LogWarning($"'{type.FullName}': item id {raw} is already taken, probing {next}");
+            raw = next;
         }
 
         throw new InvalidOperationException("no free automatic item id left");
     }
 
-    /// <summary>A vanilla value, an id handed out by <see cref="Api.ReserveItemId()"/>, or another mod item already claims it.</summary>
     private static bool IsItemIdTaken(int rawId) =>
         Enum.IsDefined((ItemIDs)rawId) ||
         ApiState.Instance.IsItemIdTaken(rawId) ||
-        ItemIds.ContainsValue((ItemIDs)rawId);
+        ClaimedItemIds.Contains(rawId);
 
     private static uint Fnv1a(string text)
     {
