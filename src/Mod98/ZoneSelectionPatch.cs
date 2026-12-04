@@ -12,33 +12,38 @@ using Microsoft.Xna.Framework.Graphics;
 
 namespace Mod98;
 
-/// <summary>
-/// Shows zones registered by mods in the run setup zone list. Framework-internal; mods call RegisterZone only.
-/// </summary>
 [HarmonyPatch]
 internal static class ZoneSelectionPatch
 {
-    /// <summary>Side of one cell in <c>Spr_UI_ZoneIcons</c>; the game addresses it by <c>32 * (int)zoneID</c>.</summary>
     private const int IconSize = 32;
 
-    // Resolved on first use, not in a static initializer: a renamed game field would otherwise turn into a
-    // TypeInitializationException while Harmony applies the patches, which breaks every patch in the assembly.
-    private static AccessTools.FieldRef<RunSetupMenu, Dictionary<ZoneManager.ZoneIDs, ZoneSelectionButton>>? buttons;
-    private static AccessTools.FieldRef<ZoneSelectionButton, ZoneManager.ZoneIDs>? buttonZone;
-    private static bool buttonsUnavailable;
-    private static bool buttonZoneUnavailable;
+    private static readonly LazyFieldRef<RunSetupMenu, Dictionary<ZoneManager.ZoneIDs, ZoneSelectionButton>> buttons =
+        new("zoneSelectionButtons", "zone buttons: RunSetupMenu.zoneSelectionButtons is unavailable; zone buttons are disabled");
 
-    // RePopulateZones walks Enum.GetValues(ZoneIDs), so a mod id is never in that loop and the button is added
-    // below. ZoneData.Available stays untouched: GameManager.Initialize takes the last available zone as
-    // currentZone, so claiming true there would make the game start in a mod zone.
+    private static readonly LazyFieldRef<ZoneSelectionButton, ZoneManager.ZoneIDs> buttonZone =
+        new("zoneID", "zone buttons: ZoneSelectionButton.zoneID is unavailable; mod zone icons stay vanilla");
+
+    [HarmonyPatch(typeof(ZoneManager), "PopulateZones")]
+    [HarmonyPostfix]
+    private static void AfterPopulateZones(ZoneManager __instance)
+    {
+        try
+        {
+            ZoneRegistry.ApplyZoneEnemies(__instance);
+        }
+        catch (Exception e)
+        {
+            Mod98Plugin.LogError($"zone enemy injection failed: {e.Message}");
+        }
+    }
+
     [HarmonyPatch(typeof(RunSetupMenu), "RePopulateZones")]
     [HarmonyPostfix]
     private static void AfterPopulate(RunSetupMenu __instance)
     {
         try
         {
-            AccessTools.FieldRef<RunSetupMenu, Dictionary<ZoneManager.ZoneIDs, ZoneSelectionButton>>? getButtons =
-                GetButtons();
+            var getButtons = buttons.Resolve();
             if (getButtons is null)
                 return;
 
@@ -71,14 +76,13 @@ internal static class ZoneSelectionPatch
         }
     }
 
-    /// <summary>SetupIcon builds the sprite from <c>32 * (int)zoneID</c>, which is outside the atlas for a mod zone.</summary>
     [HarmonyPatch(typeof(ZoneSelectionButton), nameof(ZoneSelectionButton.SetupIcon))]
     [HarmonyPostfix]
     private static void AfterSetupIcon(ZoneSelectionButton __instance)
     {
         try
         {
-            AccessTools.FieldRef<ZoneSelectionButton, ZoneManager.ZoneIDs>? getZone = GetButtonZone();
+            var getZone = buttonZone.Resolve();
             if (getZone is null)
                 return;
 
@@ -96,7 +100,6 @@ internal static class ZoneSelectionPatch
         }
     }
 
-    /// <summary>SelectZone applies <c>32 * (int)zoneData.zoneID</c> to the stats header icon.</summary>
     [HarmonyPatch(typeof(RunSetupMenu), nameof(RunSetupMenu.SelectZone))]
     [HarmonyPostfix]
     private static void AfterSelectZone(RunSetupMenu __instance, ZoneData zoneData)
@@ -116,86 +119,13 @@ internal static class ZoneSelectionPatch
         }
     }
 
-    /// <summary>Resolves <c>RunSetupMenu.zoneSelectionButtons</c> once; a missing field disables the feature, not the patch.</summary>
-    private static AccessTools.FieldRef<RunSetupMenu, Dictionary<ZoneManager.ZoneIDs, ZoneSelectionButton>>? GetButtons()
-    {
-        if (buttons is not null)
-            return buttons;
-
-        if (buttonsUnavailable)
-            return null;
-
-        try
-        {
-            buttons = AccessTools.FieldRefAccess<RunSetupMenu, Dictionary<ZoneManager.ZoneIDs, ZoneSelectionButton>>(
-                "zoneSelectionButtons");
-        }
-        catch (Exception e)
-        {
-            DisableButtons(e.Message);
-            return null;
-        }
-
-        if (buttons is null)
-        {
-            DisableButtons("FieldRefAccess returned null");
-            return null;
-        }
-
-        return buttons;
-    }
-
-    private static void DisableButtons(string reason)
-    {
-        buttonsUnavailable = true;
-        Mod98Plugin.LogError(
-            $"zone buttons: RunSetupMenu.zoneSelectionButtons is unavailable; zone buttons are disabled ({reason})");
-    }
-
-    /// <summary>Resolves <c>ZoneSelectionButton.zoneID</c> once; without it the icon is left as the game built it.</summary>
-    private static AccessTools.FieldRef<ZoneSelectionButton, ZoneManager.ZoneIDs>? GetButtonZone()
-    {
-        if (buttonZone is not null)
-            return buttonZone;
-
-        if (buttonZoneUnavailable)
-            return null;
-
-        try
-        {
-            buttonZone = AccessTools.FieldRefAccess<ZoneSelectionButton, ZoneManager.ZoneIDs>("zoneID");
-        }
-        catch (Exception e)
-        {
-            DisableButtonZone(e.Message);
-            return null;
-        }
-
-        if (buttonZone is null)
-        {
-            DisableButtonZone("FieldRefAccess returned null");
-            return null;
-        }
-
-        return buttonZone;
-    }
-
-    private static void DisableButtonZone(string reason)
-    {
-        buttonZoneUnavailable = true;
-        Mod98Plugin.LogError(
-            $"zone buttons: ZoneSelectionButton.zoneID is unavailable; mod zone icons stay vanilla ({reason})");
-    }
-
-    /// <summary>Moves the 32x32 source cell to the vanilla art zone the mod zone reuses, keeping the row and size.</summary>
     private static void ShowArtZone(Sprite sprite, ZoneManager.ZoneIDs zone)
     {
         Rectangle source = sprite.SourceRectangle;
-        sprite.SetSourceRectangle(
-            IconSize * (int)ZoneRegistry.ArtZoneOf(zone), source.Y, source.Width, source.Height);
+        int cell = ZoneRegistry.TryGetIconSlot(zone, out int slot) ? slot : (int)ZoneRegistry.ArtZoneOf(zone);
+        sprite.SetSourceRectangle(IconSize * cell, source.Y, source.Width, source.Height);
     }
 
-    /// <summary>The zone icon is the only sprite on the button drawn from the zone icon atlas.</summary>
     private static Sprite? IconOf(ZoneSelectionButton button)
     {
         Texture2D? atlas = ResourceManager.GetSprite(SpriteID.Spr_UI_ZoneIcons);
