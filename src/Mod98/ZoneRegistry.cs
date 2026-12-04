@@ -1,29 +1,30 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using DesktopSurvivors.Behaviors.Environment;
+using DesktopSurvivors.Core;
 using DesktopSurvivors.GameObjects.Factories;
 using DesktopSurvivors.Managers;
 using DesktopSurvivors98.Shared.Core;
+using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 
 namespace Mod98;
 
-/// <summary>Zone table, zone art remapping and wallpaper seeding; <see cref="Api.RegisterZone"/> delegates here.</summary>
 internal static class ZoneRegistry
 {
-    /// <summary>First enum value handed out to mods, chosen above every vanilla zone.</summary>
     internal const int FirstZoneId = 100;
 
     private static readonly Dictionary<string, ZoneManager.ZoneIDs> zoneIdsById = new(StringComparer.OrdinalIgnoreCase);
-
     private static readonly Dictionary<ZoneManager.ZoneIDs, ZoneManager.ZoneIDs> artZones = new();
+    private static readonly Dictionary<ZoneManager.ZoneIDs, int> iconSlots = new();
+    private static readonly Dictionary<ZoneManager.ZoneIDs, List<EnemyTypes>> extraEnemies = new();
     private static readonly List<ZoneManager.ZoneIDs> customZones = new();
     private static readonly HashSet<ZoneManager.ZoneIDs> customSet = new();
 
     private static int nextZoneId = FirstZoneId;
 
-    /// <summary>Adds the zone to <c>ZoneManager.AllZoneData</c> under a fresh enum value.</summary>
-    internal static bool TryRegister(ZoneDefinition? zone, out string error)
+    internal static bool TryRegister(ZoneDefinition? zone, Assembly? owner, out string error)
     {
         error = "";
 
@@ -75,11 +76,25 @@ internal static class ZoneRegistry
             return false;
         }
 
-        List<EnemyTypes> enemies = FilterEnemies(zone.EnemyTypes);
+        List<EnemyTypes> enemies = EnemyRegistry.FilterValid(zone.EnemyTypes);
         if (enemies.Count == 0)
         {
             error = $"zone '{zone.Id}': EnemyTypes contains no valid EnemyTypes value";
             return false;
+        }
+
+        if (!TryResolveIcon(zone, owner, out Color[]? iconPixels, out error))
+            return false;
+
+        int iconSlot = -1;
+        if (iconPixels is not null)
+        {
+            iconSlot = IconAtlas.Register(SpriteID.Spr_UI_ZoneIcons, iconPixels, IconAtlas.ZoneCell, IconAtlas.ZoneCell);
+            if (iconSlot < 0)
+            {
+                error = $"zone '{zone.Id}': zone icon atlas was already built, register zones during Load()";
+                return false;
+            }
         }
 
         var zoneID = (ZoneManager.ZoneIDs)nextZoneId;
@@ -102,23 +117,73 @@ internal static class ZoneRegistry
         customZones.Add(zoneID);
         customSet.Add(zoneID);
         artZones[zoneID] = zone.ArtZone;
+        if (iconSlot >= 0)
+        {
+            iconSlots[zoneID] = iconSlot;
+            zone.Pixels = iconPixels;
+        }
+
         zone.ZoneID = zoneID;
 
         ApplyWallpapers();
+        ApplyZoneEnemies(ZoneManager.Instance);
         return true;
     }
 
-    /// <summary>Zones registered by mods, in registration order.</summary>
+    internal static bool TryAddEnemy(ZoneManager.ZoneIDs zone, EnemyTypes enemyType, out string error)
+    {
+        error = "";
+
+        if (!Enum.IsDefined(typeof(ZoneManager.ZoneIDs), zone) && !customSet.Contains(zone))
+        {
+            error = $"zone '{zone}' is neither a vanilla ZoneIDs value nor a registered custom zone";
+            return false;
+        }
+
+        if (!Enum.IsDefined(typeof(EnemyTypes), enemyType) && !EnemyRegistry.IsRegistered(enemyType))
+        {
+            error = $"enemyType '{enemyType}' is neither a vanilla EnemyTypes value nor a registered custom enemy";
+            return false;
+        }
+
+        if (!extraEnemies.TryGetValue(zone, out List<EnemyTypes>? list))
+            extraEnemies[zone] = list = new List<EnemyTypes>();
+
+        if (!list.Contains(enemyType))
+            list.Add(enemyType);
+
+        ApplyZoneEnemies(ZoneManager.Instance);
+        return true;
+    }
+
+    internal static void ApplyZoneEnemies(ZoneManager? manager)
+    {
+        if (manager?.AllZoneData is null || extraEnemies.Count == 0)
+            return;
+
+        foreach (KeyValuePair<ZoneManager.ZoneIDs, List<EnemyTypes>> entry in extraEnemies)
+        {
+            if (!manager.AllZoneData.TryGetValue(entry.Key, out ZoneData? data) || data?.enemyTypes is null)
+                continue;
+
+            foreach (EnemyTypes enemy in entry.Value)
+            {
+                if (!data.enemyTypes.Contains(enemy))
+                    data.enemyTypes.Add(enemy);
+            }
+        }
+    }
+
     internal static IReadOnlyList<ZoneManager.ZoneIDs> CustomZones => customZones;
 
-    /// <summary>True for a zone id handed out by <see cref="Api.RegisterZone"/>, that is, an id present in the registry.</summary>
     internal static bool IsCustom(ZoneManager.ZoneIDs zoneID) => customSet.Contains(zoneID);
 
-    /// <summary>Zone value a <see cref="Api.RegisterZone"/> id was assigned to; case is ignored.</summary>
+    internal static bool TryGetIconSlot(ZoneManager.ZoneIDs zoneID, out int slot) =>
+        iconSlots.TryGetValue(zoneID, out slot);
+
     internal static bool TryGetZoneId(string id, out ZoneManager.ZoneIDs zoneID) =>
         zoneIdsById.TryGetValue(id, out zoneID);
 
-    /// <summary>Resolves a registered zone id or a vanilla <c>ZoneIDs</c> name.</summary>
     internal static bool TryResolve(string id, out ZoneManager.ZoneIDs zoneID)
     {
         if (TryGetZoneId(id, out zoneID))
@@ -128,14 +193,9 @@ internal static class ZoneRegistry
             && Enum.IsDefined(typeof(ZoneManager.ZoneIDs), zoneID);
     }
 
-    /// <summary>Zone whose art a mod zone reuses, or <paramref name="zoneID"/> itself for vanilla zones.</summary>
     internal static ZoneManager.ZoneIDs ArtZoneOf(ZoneManager.ZoneIDs zoneID) =>
         artZones.TryGetValue(zoneID, out ZoneManager.ZoneIDs artZone) ? artZone : zoneID;
 
-    /// <summary>
-    /// Points <c>WallpaperManager._dungeonWallpapers</c> at the art zone's texture; the dictionary lookup in
-    /// <c>UpdateDungeonWallpaper</c> and <c>SetWallpaper</c> throws for a zone that was never added.
-    /// </summary>
     internal static void ApplyWallpapers()
     {
         try
@@ -162,24 +222,57 @@ internal static class ZoneRegistry
         }
     }
 
-    private static List<EnemyTypes> FilterEnemies(List<EnemyTypes>? enemies)
+    private static bool TryResolveIcon(ZoneDefinition zone, Assembly? owner, out Color[]? pixels, out string error)
     {
-        var result = new List<EnemyTypes>();
-        if (enemies is null)
-            return result;
+        pixels = null;
+        error = "";
 
-        foreach (EnemyTypes type in enemies)
+        bool hasTexture = !string.IsNullOrWhiteSpace(zone.Texture);
+        if (!hasTexture && zone.Pixels is null)
+            return true;
+
+        if (hasTexture && zone.Pixels is not null)
         {
-            if (!Enum.IsDefined(typeof(EnemyTypes), type) && !EnemyRegistry.IsRegistered(type))
-                continue;
-
-            if (result.Contains(type))
-                continue;
-
-            result.Add(type);
+            error = $"zone '{zone.Id}': Pixels and Texture are both set, use one";
+            return false;
         }
 
-        return result;
+        int cell = IconAtlas.ZoneCell;
+
+        if (!hasTexture)
+        {
+            if (zone.Pixels!.LongLength != (long)cell * cell)
+            {
+                error = $"zone '{zone.Id}': {zone.Pixels.LongLength} pixels given, {cell}x{cell} expected";
+                return false;
+            }
+
+            pixels = zone.Pixels;
+            return true;
+        }
+
+        if (owner is null)
+        {
+            error = $"zone '{zone.Id}': Texture needs the owning mod assembly, use {nameof(Api.RegisterZone)}(owner, zone)";
+            return false;
+        }
+
+        string path = Api.EnsureExtension(zone.Texture!, ".png");
+        Color[]? loaded = Api.LoadPixels(owner, path, out int width, out int height);
+        if (loaded is null)
+        {
+            error = $"zone '{zone.Id}': texture '{path}' could not be loaded";
+            return false;
+        }
+
+        if (width != cell || height != cell)
+        {
+            error = $"zone '{zone.Id}': texture '{path}' is {width}x{height}, {cell}x{cell} expected";
+            return false;
+        }
+
+        pixels = loaded;
+        return true;
     }
 
     private static bool HasZoneArt(ZoneManager.ZoneIDs zoneID) =>
@@ -190,7 +283,6 @@ internal static class ZoneRegistry
             or ZoneManager.ZoneIDs.Undercroft
             or ZoneManager.ZoneIDs.Bastion;
 
-    /// <summary>Toot only exists next to Tap and Swordy has no idle sprite, so neither can stand in a boss room alone.</summary>
     private static bool HasBossCharacter(ZoneCharacter.CharacterID character) =>
         character is ZoneCharacter.CharacterID.Milo
             or ZoneCharacter.CharacterID.Dusty
