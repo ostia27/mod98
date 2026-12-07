@@ -15,9 +15,12 @@ BEPINEX_ZIP = os.path.join(ROOT, "third_party", "BepInEx-NET.CoreCLR-net6.0-win-
 BEPINEX_URL = ("https://github.com/BepInEx/BepInEx/releases/download/v6.0.0-pre.2/"
                "BepInEx-NET.CoreCLR-net6.0-win-x64-6.0.0-pre.2.zip")
 
-HOOK_URL = os.environ.get("MOD98_HOOK_URL", "")
+HOOK_URL = os.environ.get(
+    "MOD98_HOOK_URL",
+    "https://github.com/ostia27/bepinex-ds98/releases/download/v6.0.0-be.697-ds98/BepInEx.NET.CoreCLR.dll",
+)
 LOCAL_HOOK = os.path.join(
-    ROOT, "..", "bepinex-ds98", "bepinex", "Runtimes", "NET", "BepInEx.NET.CoreCLR",
+    ROOT, "..", "bepinex-ds98", "Runtimes", "NET", "BepInEx.NET.CoreCLR",
     "bin", "NET.CoreCLR", "net6.0", "BepInEx.NET.CoreCLR.dll")
 PLUGIN = os.path.join(ROOT, "src", "Mod98", "bin", "Release", "net6.0", "Mod98.dll")
 DIST = os.path.join(ROOT, "dist")

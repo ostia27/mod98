@@ -3,7 +3,7 @@
 Modding API and BepInEx 6 loader pack for *Desktop Survivors 98* (`Mod98`, plugin GUID `mod98`).
 
 - Docs: https://ostia27.github.io/mod98-docs/
-- BepInEx CoreCLR patch: https://github.com/ostia27/bepinex-ds98
+- BepInEx CoreCLR fork: https://github.com/ostia27/bepinex-ds98
 - DevTools plugin: https://github.com/ostia27/mod98-devtools
 - Example mod: https://github.com/ostia27/mod98-testmod
 - Docs source: https://github.com/ostia27/mod98-docs
