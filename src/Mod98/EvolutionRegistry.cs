@@ -76,10 +76,10 @@ internal static class EvolutionRegistry
         return true;
     }
 
-    internal static EvolutionRequirement[] GetFor(Type weaponType) =>
-        byWeapon.TryGetValue(weaponType, out List<EvolutionRequirement>? list)
+    internal static EvolutionRequirement[]? GetFor(Type weaponType) =>
+        byWeapon.TryGetValue(weaponType, out List<EvolutionRequirement>? list) && list.Count > 0
             ? list.ToArray()
-            : Array.Empty<EvolutionRequirement>();
+            : null;
 
     internal static bool TryGet(Type weaponType, out List<EvolutionRequirement>? requirements) =>
         byWeapon.TryGetValue(weaponType, out requirements) && requirements.Count > 0;

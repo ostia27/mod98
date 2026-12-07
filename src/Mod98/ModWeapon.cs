@@ -30,7 +30,7 @@ public abstract class ModWeapon : Weapon
 
     public override bool Obtained() => true;
 
-    public override EvolutionRequirement[] EvolutionRequirements => EvolutionRegistry.GetFor(GetType());
+    public override EvolutionRequirement[] EvolutionRequirements => EvolutionRegistry.GetFor(GetType())!;
 
     public override string EvolvedTitle => Title + "+";
 

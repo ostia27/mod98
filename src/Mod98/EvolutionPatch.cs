@@ -28,6 +28,9 @@ internal static class EvolutionPatch
                 return;
             }
 
+            if (__instance.EvolutionRequirements is null)
+                __result = true;
+
             if (!__result)
                 return;
 
@@ -78,6 +81,31 @@ internal static class EvolutionPatch
         catch (Exception e)
         {
             Mod98Plugin.LogError($"evolution corruption pairings failed: {e.Message}");
+        }
+    }
+
+    [HarmonyPatch(typeof(LibraryMenu), nameof(LibraryMenu.WindowWidth), MethodType.Getter)]
+    [HarmonyPostfix]
+    private static void AfterLibraryMenuWindowWidth(ref int __result)
+    {
+        try
+        {
+            int count = 0;
+            foreach (Type weaponType in WeaponLookup.WeaponTypes)
+            {
+                Weapon? weapon = WeaponLookup.LookUp(weaponType);
+                if (weapon is not null && weapon.ItemID != ItemIDs.WindowShield && weapon.EvolutionRequirements is not null)
+                    count++;
+            }
+
+            int columns = Math.Max(3, (count + 8) / 9);
+            int neededWidth = columns * 150;
+            if (neededWidth > __result)
+                __result = neededWidth;
+        }
+        catch (Exception e)
+        {
+            Mod98Plugin.LogError($"library menu width calculation failed: {e.Message}");
         }
     }
 
