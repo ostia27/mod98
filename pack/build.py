@@ -17,11 +17,18 @@ BEPINEX_URL = ("https://github.com/BepInEx/BepInEx/releases/download/v6.0.0-pre.
 
 HOOK_URL = os.environ.get(
     "MOD98_HOOK_URL",
-    "https://github.com/ostia27/bepinex-ds98/releases/download/v6.0.0-be.697-ds98/BepInEx.NET.CoreCLR.dll",
+    "https://github.com/ostia27/bepinex-ds98/releases/download/v6.0.0-be.697-ds98.2/BepInEx.NET.CoreCLR.dll",
 )
 LOCAL_HOOK = os.path.join(
     ROOT, "..", "bepinex-ds98", "Runtimes", "NET", "BepInEx.NET.CoreCLR",
     "bin", "NET.CoreCLR", "net6.0", "BepInEx.NET.CoreCLR.dll")
+SHIM_URL = os.environ.get(
+    "MOD98_SHIM_URL",
+    "https://github.com/ostia27/bepinex-ds98/releases/download/v6.0.0-be.697-ds98.2/d3d11.dll",
+)
+LOCAL_SHIM = os.path.join(
+    ROOT, "..", "bepinex-ds98", "Native", "DS98.D3D11Shim",
+    "target", "release", "d3d11.dll")
 PLUGIN = os.path.join(ROOT, "src", "Mod98", "bin", "Release", "net6.0", "Mod98.dll")
 DIST = os.path.join(ROOT, "dist")
 STAGE = os.path.join(DIST, "Mod98")
@@ -47,6 +54,7 @@ EXPECTED_FILES = {
     "BepInEx/core/SemanticVersioning.dll",
     "BepInEx/plugins/Mod98.dll",
     "BepInEx/plugins/Mod98.xml",
+    "d3d11.dll",
     "install.bat",
     "uninstall.bat",
     "install.ps1",
@@ -104,6 +112,14 @@ def main():
         os.makedirs(os.path.dirname(hook), exist_ok=True)
         urllib.request.urlretrieve(HOOK_URL, hook)
 
+    shim = os.environ.get("MOD98_SHIM") or LOCAL_SHIM
+    if not os.path.isfile(shim):
+        if not SHIM_URL:
+            fail("no shim: set MOD98_SHIM, build ../bepinex-ds98/Native/DS98.D3D11Shim, or set MOD98_SHIM_URL")
+        print("downloading the d3d11 shim")
+        os.makedirs(os.path.dirname(shim), exist_ok=True)
+        urllib.request.urlretrieve(SHIM_URL, shim)
+
     if not os.path.isfile(BEPINEX_ZIP):
         print("downloading BepInEx release")
         os.makedirs(os.path.dirname(BEPINEX_ZIP), exist_ok=True)
@@ -131,6 +147,7 @@ def main():
         shutil.move(root_hook_xml, core_hook_xml)
 
     shutil.copy(hook, os.path.join(STAGE, "BepInEx", "core", "BepInEx.NET.CoreCLR.dll"))
+    shutil.copy(shim, os.path.join(STAGE, "d3d11.dll"))
     shutil.copy(PLUGIN, os.path.join(STAGE, "BepInEx", "plugins"))
     docs = os.path.splitext(PLUGIN)[0] + ".xml"
     if os.path.isfile(docs):
