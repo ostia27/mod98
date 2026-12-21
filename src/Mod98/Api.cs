@@ -2,7 +2,7 @@ namespace Mod98;
 
 public static partial class Api
 {
-    public const string Version = "0.10.0";
+    public const string Version = "0.10.1";
 
     private static ApiState State => ApiState.Instance;
 

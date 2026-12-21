@@ -7,7 +7,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>Mod98</AssemblyName>
     <RootNamespace>Mod98</RootNamespace>
-    <Version>0.10.0</Version>
+    <Version>0.10.1</Version>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <DebugType>embedded</DebugType>
     <WarningsAsErrors>CS8600;CS8602;CS8603;CS8618</WarningsAsErrors>
